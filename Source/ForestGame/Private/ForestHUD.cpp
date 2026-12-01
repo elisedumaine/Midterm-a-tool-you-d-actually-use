@@ -56,7 +56,15 @@ void AForestHUD::DrawHUD()
 	DrawAnimals(Manager, UiScale);
 
 	// Top left: the basket and the tame counter.
-	const TArray<FName>& Items = ForestCrafting::Items();
+	// Cooked meals and rarer things only show while the basket holds some.
+	TArray<FName> Items;
+	for (const FName Item : ForestCrafting::Items())
+	{
+		if (ForestCrafting::AlwaysListed(Item) || Manager->Count(Item) > 0)
+		{
+			Items.Add(Item);
+		}
+	}
 	const float BasketHeight = (Items.Num() + (Manager->AnimalsTotal > 0 ? 1 : 0)) * Row + 26.0f * UiScale;
 	DrawPanel(Pad, Pad, 330.0f * UiScale, BasketHeight, Shade);
 	float Y = Pad * 1.45f;
@@ -118,7 +126,8 @@ void AForestHUD::DrawHUD()
 			ForestLanguage::Pick(TEXT("[E] Pick up / feed / pet"), TEXT("[E] Ramasser / nourrir / caresser")),
 			ForestLanguage::Pick(TEXT("[F] Tame animal: stay / follow"), TEXT("[F] Animal apprivoisé : reste / suis")),
 			ForestLanguage::Pick(TEXT("[B] Build camp pieces"), TEXT("[B] Construire le camp")),
-			ForestLanguage::Pick(TEXT("[G] Blocks   [T] Craft   [Z] Sleep at home"), TEXT("[G] Blocs   [T] Fabriquer   [Z] Dormir chez toi")),
+			ForestLanguage::Pick(TEXT("[M] House   [G] Blocks   [T] Craft   [Z] Sleep at home"), TEXT("[M] Maison   [G] Blocs   [T] Fabriquer   [Z] Dormir chez toi")),
+			ForestLanguage::Pick(TEXT("[K] Cook at the fire   [V] Read tracks   [J] Journal"), TEXT("[K] Cuisiner au feu   [V] Lire les traces   [J] Carnet")),
 			ForestLanguage::Pick(TEXT("[H] Hide this help   [F9] New camp"), TEXT("[H] Cacher l'aide   [F9] Nouveau camp")),
 			ForestLanguage::Pick(TEXT("[P] Pause and settings"), TEXT("[P] Pause et options")),
 		};

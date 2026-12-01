@@ -4,6 +4,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "ForestCrafting.h"
 #include "ForestGameManager.h"
 #include "ForestSky.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -22,6 +23,20 @@ namespace
 	// Kenney's log lies along Y, 71 units long and about 17 thick.
 	constexpr float LogLength = 71.0f;
 	constexpr float LogThickness = 17.0f;
+
+	// Fuel.  A sky day lasts 12 minutes; a night (dusk to dawn) about 5.
+	constexpr float WoodSeconds = 90.0f;		// one log in the campfire
+	constexpr float CampfireMaxFuel = 720.0f;	// eight logs
+	constexpr float CampfireNewFuel = 270.0f;	// the three logs it was built with
+	constexpr float EmbersRate = 0.35f;			// by day the fire sleeps as embers
+	constexpr float ResinSeconds = 320.0f;		// one resin: about one night of lantern
+	constexpr float LanternMaxFuel = 640.0f;
+
+	bool LanternTime(const UObject* Context)
+	{
+		const AForestSky* Sky = AForestSky::Get(Context);
+		return !Sky || Sky->IsNight() || Sky->GetHour() > 19.0f;
+	}
 }
 
 AForestBuilding::AForestBuilding()
@@ -106,6 +121,7 @@ void AForestBuilding::Build(FName NewType, bool bAsGhost)
 		if (!bGhost)
 		{
 			AddLight(FVector(0.0f, 0.0f, 70.0f), FLinearColor(1.0f, 0.55f, 0.22f), 90.0f, 1600.0f);
+			Fuel = CampfireNewFuel;
 		}
 	}
 	else if (Type == TEXT("Feeder"))
@@ -164,6 +180,7 @@ void AForestBuilding::Build(FName NewType, bool bAsGhost)
 		if (!bGhost)
 		{
 			AddLight(FVector(0.0f, 0.0f, 150.0f), FLinearColor(1.0f, 0.78f, 0.42f), 40.0f, 1200.0f);
+			Fuel = ResinSeconds;
 		}
 	}
 	else if (Type == TEXT("Workbench"))
@@ -259,27 +276,110 @@ void AForestBuilding::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	Time += DeltaSeconds;
 
+	if (UsesFuel() && !bGhost)
+	{
+		// Burning eats the fuel: a campfire always (slowly as embers by day, fast in rain
+		// and storms), a lantern only while it shines.
+		const bool bOn = Fuel > 0.0f && (Type != TEXT("Lantern") || LanternTime(this));
+		if (bOn)
+		{
+			float Rate = 1.0f;
+			if (Type == TEXT("Campfire"))
+			{
+				const AForestSky* Sky = AForestSky::Get(this);
+				Rate = LanternTime(this) ? 1.0f : EmbersRate;
+				if (Sky && Sky->IsStorm())
+				{
+					Rate *= 2.5f;
+				}
+				else if (Sky && Sky->IsRaining())
+				{
+					Rate *= 1.8f;
+				}
+			}
+			Fuel = FMath::Max(0.0f, Fuel - DeltaSeconds * Rate);
+		}
+		ShowFire(IsBurning());
+	}
+
 	// The fire flickers: flames stretch and shrink, the light breathes with them.
+	// Low on wood, the flames shrink.
+	const float Size = Type == TEXT("Campfire") && !bGhost ? FMath::Lerp(0.45f, 1.0f, FMath::Clamp(Fuel / 120.0f, 0.0f, 1.0f)) : 1.0f;
 	for (int32 Index = 0; Index < Flames.Num(); ++Index)
 	{
 		const float Phase = Time * (7.0f + Index * 2.3f) + Index * 1.7f;
 		const float Stretch = 1.0f + 0.18f * FMath::Sin(Phase) + 0.08f * FMath::Sin(Phase * 2.7f);
-		const FVector Base = FVector(0.32f, 0.32f, 0.6f) * (Index == 0 ? 1.0f : Index == 1 ? 0.7f : 0.6f);
+		const FVector Base = FVector(0.32f, 0.32f, 0.6f) * (Index == 0 ? 1.0f : Index == 1 ? 0.7f : 0.6f) * Size;
 		Flames[Index]->SetRelativeScale3D(FVector(Base.X * (2.0f - Stretch), Base.Y * (2.0f - Stretch), Base.Z * Stretch));
 	}
-	if (!Light)
+	if (Light && Type == TEXT("Campfire"))
+	{
+		Light->SetIntensity(LightIntensity * Size * (0.85f + 0.15f * FMath::Sin(Time * 11.0f) * FMath::Sin(Time * 4.3f)));
+	}
+}
+
+void AForestBuilding::ShowFire(bool bLit)
+{
+	if (bLit == bShownLit)
 	{
 		return;
 	}
-	if (Type == TEXT("Campfire"))
+	bShownLit = bLit;
+	for (UStaticMeshComponent* Flame : Flames)
 	{
-		Light->SetIntensity(LightIntensity * (0.85f + 0.15f * FMath::Sin(Time * 11.0f) * FMath::Sin(Time * 4.3f)));
+		Flame->SetVisibility(bLit);
 	}
-	else if (Type == TEXT("Lantern"))
+	if (Light)
 	{
-		// Lit from dusk to dawn.
-		const AForestSky* Sky = AForestSky::Get(this);
-		const bool bOn = !Sky || Sky->IsNight() || Sky->GetHour() > 19.0f;
-		Light->SetVisibility(bOn);
+		Light->SetVisibility(bLit);
+	}
+}
+
+// --- Fuel ------------------------------------------------------------------
+
+bool AForestBuilding::UsesFuel() const
+{
+	return Type == TEXT("Campfire") || Type == TEXT("Lantern");
+}
+
+bool AForestBuilding::IsBurning() const
+{
+	if (!UsesFuel() || bGhost || Fuel <= 0.0f)
+	{
+		return false;
+	}
+	return Type == TEXT("Campfire") || LanternTime(this);
+}
+
+float AForestBuilding::GetMaxFuel() const
+{
+	return Type == TEXT("Campfire") ? CampfireMaxFuel : Type == TEXT("Lantern") ? LanternMaxFuel : 0.0f;
+}
+
+FName AForestBuilding::GetFuelItem() const
+{
+	return Type == TEXT("Campfire") ? ForestCrafting::Wood : Type == TEXT("Lantern") ? ForestCrafting::Resin : NAME_None;
+}
+
+float AForestBuilding::GetSecondsPerFuel() const
+{
+	return Type == TEXT("Campfire") ? WoodSeconds : Type == TEXT("Lantern") ? ResinSeconds : 0.0f;
+}
+
+bool AForestBuilding::AddFuel()
+{
+	if (!UsesFuel() || Fuel > GetMaxFuel() - GetSecondsPerFuel() * 0.5f)
+	{
+		return false;
+	}
+	Fuel = FMath::Min(GetMaxFuel(), Fuel + GetSecondsPerFuel());
+	return true;
+}
+
+void AForestBuilding::SetFuel(float Seconds)
+{
+	if (UsesFuel() && Seconds >= 0.0f)
+	{
+		Fuel = FMath::Min(Seconds, GetMaxFuel());
 	}
 }

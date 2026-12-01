@@ -33,6 +33,24 @@ you make friends with it.
 
 ### What there is to do
 
+- **An endless world** (`Lvl_EndlessForest`, the game's start map): the land is
+  made around you while you walk, in 64 m squares, from a seed
+  (`AForestEndlessWorld`). Deep forest, autumn wood, meadows, pine forest,
+  rocky highlands with snow on top, and lakes with their shores blend into each
+  other. The ground rolls naturally (swells, hills with soft ridges, far
+  mountain ranges, winding valleys), rivers run down some valleys, and stone
+  footpaths wind between the hills; trees gather in clumps, groves and great
+  woods with glades between, grass and flowers cover everything. The world is
+  a little round, like a small planet. Each square has its trees, rocks, grass,
+  and its wood, stones, berries
+  and mushrooms to gather; what you picked stays picked until it grows back,
+  even when you walk away and come back, and between sessions. Wild animals of
+  the region roam around you, the birds and sounds follow. About one in every
+  250 m square there is a **special place** (old ruins with a lantern still
+  burning, a stone circle, an ancient giant tree, an abandoned camp, a cairn on
+  the heights), each with a chest; the journal keeps them and their way. A
+  saved game wakes up by your campfire, wherever it is. (The World Builder's
+  island, `Lvl_ThirdPerson`, is still there.)
 - **Gather, craft, build**: wood, stone, berries, mushrooms; a workbench, tools,
   camp pieces, and blocks on a 1 m grid (log, plank, stone, leaves, glow, door).
   A house with walls and a roof is "home": you can sleep there and the night
@@ -63,6 +81,37 @@ you make friends with it.
   earthquakes that uncover chests, shooting stars.
 - **Music that follows the forest**: title, day, dusk, night, and a danger theme
   when red eyes are near. **Pause menu** (P): volumes, graphics, language, help.
+- **Light is a resource**: the campfire burns wood (E puts a log on it; it
+  sleeps as embers in the day and burns faster in the rain), lanterns burn one
+  resin a night. A fire out of wood no longer keeps the creatures away. At night,
+  out of the light, the **dark creeps in** and then bites; a torch, a lantern, a
+  glow block or a home keeps it off.
+- **Hunger and cooking**: K by a burning campfire cooks berry skewers, grilled
+  mushrooms or forest soup (they brown on the fire). Cooked meals feed far more
+  than raw food (raw mushrooms can give a tummy ache), soup keeps you warm, and
+  a full stomach grows hearts back twice as fast.
+- **Tracks**: animals leave footprints, night creatures leave red claw marks.
+  V reads the tracks at your feet (whose, how fresh, which way, what it eats);
+  the trail then glows and leads to the animal. At dawn, claw marks show how
+  close the creatures came to the camp.
+- **Animals move and speak in code**: a procedural layer on top of the kit's
+  animations makes the bunny hop, every animal bob as it walks, lean into its
+  turns, tilt with the slope, breathe (slow and deep asleep), jump when
+  startled or happy, shiver when it growls, and turn to watch you. Their
+  voices (squeak, yip, bleat, grunt, growl, munching) are synthesised in code
+  by `Content/Python/iwb_animal_sounds.py`, like the thunder.
+- **Seven silhouettes**, each with its own skeleton: average, tall and slim,
+  sturdy, grandma (short, wide hips, a hunched back), child, chibi and tiny
+  chibi (a head as big as the body). Houdini's `lpk_character_v2` HDA
+  (Low-Poly-Nature-Kit/scripts/build_character_v2.py) builds soft bodies whose
+  limbs bend at the elbows and knees, and clothes that are shells of the body
+  with the same bone weights, so nothing pokes through. Unreal moves the bones
+  of each baked piece to the silhouette's places and keeps those proportions in
+  Quinn's animations (`Content/Python/lowpoly_character_v2.py`,
+  `lowpoly_silhouettes.py`, `ForestCharacterTools`).
+- **Forest journal** (J, arrows turn the pages): diary, animals met / fed /
+  tamed / tracked and their tastes, nights lived, recipes made, and the places
+  found in the endless world with their distance and direction.
 
 ### Keys
 
@@ -74,21 +123,58 @@ you make friends with it.
 | B | camp pieces (campfire, feeder, shelter...) |
 | G / T | blocks / craft |
 | Z | sleep at home |
-| J | journal |
+| C / K | eat / cook at the campfire |
+| V | read the tracks |
+| J, ← → | journal and its pages |
 | U | shop |
 | P | pause and settings |
 | H | hide the help |
 
 For tests and the presentation (console, the ` key): `Forest.Dawn`,
 `Forest.NightTheme RedMoon`, `Forest.Health 90`, `Forest.Fireflies 100`,
-`Forest.Season Autumn`, `Forest.House`, `Forest.MoveIn`.
+`Forest.Season Autumn`, `Forest.House`, `Forest.MoveIn`, `Forest.Fuel 30`, `Forest.Cook`, `Forest.Shop`.
+In the endless world: `Forest.GoToPlace` (to the nearest place not found yet),
+`Forest.WhereAmI`, `Forest.Seed 1234` (another world on the next Play).
+
+### Changes from the proposal
+
+- **No NavMesh**: the World Builder regenerates the terrain at any time, and a
+  NavMesh would have to be rebuilt after each change (a risk named in the
+  proposal). The animals steer by themselves instead: they look one stride
+  ahead with a line trace and step around trees, rocks and the camp's pieces,
+  and follow the ground with a trace down.
+- **Procedural animation on top of the kit, not instead of it**: the animals
+  keep the kit's skeletal clips (walk, run, eat), and the code adds the hop,
+  bob, lean, slope, breathing, startle and shiver. The head turn became a body
+  turn: aiming one bone needs an Animation Blueprint, which the kit animals
+  don't have.
+- **Five species instead of three** (deer, bunny, fox, boar, beaver).
+- **A bigger map than the proposal**: an endless world made from a seed while
+  you walk, instead of the World Builder's island. The island needed the editor
+  (and its cursor) to change; the endless world needs nothing.
+- **The character was redone after Research Project 1**: the v1 figurine
+  (rigid boxes on Quinn's bones, Research Project 1) is kept as it was; v2
+  adds the silhouettes, soft skinning and shell clothes.
 
 ### What is tested and what isn't yet
 
 Everything builds, and the title screen, the creative pages, the music, the
 nights counter, newcomers and animals moving in were checked in Play. Not yet
 checked on screen: the colours of every character piece, the shop page, the
-red moon and the flowers. Rain still falls inside houses.
+red moon and the flowers. Rain no longer falls inside houses (it fades
+under the player's roofs and its drumming gets softer). Checked in Play on Nov 27:
+fire fuel and refuelling, cooking (the K panel, meals browning and landing in
+the basket), the dark at night, reading and following a trail, the journal
+pages, the claw marks and their report at dawn, the procedural motion of the
+animals (hops, tilt), rain fading inside a house, the red moon, flowers at
+dawn, the character page colours and the shop (its camera now finds a clear
+view of the player). The animal sounds play in code but were not listened to.
+Checked in Play on Nov 29, in the endless world: squares streaming around the
+player (about 4 ms each), regions, lakes, pickups and animals following, the
+five special places and their chests (no doubled chest after a restart),
+gathered pickups still gathered after walking 1 km away and back, the journal's
+places page after a restart, and waking up by a campfire built 700 m from the
+start. Not checked yet: a packaged build starting on the endless world.
 
 ---
 

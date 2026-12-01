@@ -22,6 +22,7 @@ class UMaterialInterface;
  *   camp or to follow again.
  * - Building: B opens the build menu, a number picks a piece, a glowing ghost
  *   shows where it goes, R turns it, E places it.
+ * - Fire: E puts a log on a campfire, or resin in a lantern (they burn fuel).
  * - The camp is saved (basket, buildings, trust); F9 starts a fresh one.
  *
  * It also keeps the on-screen messages and installs the Forest HUD.
@@ -64,6 +65,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Forest")
 	void ChooseRecipe(int32 Index);
 
+	/** Builds a camp piece right here, for free (tests and the presentation: console Forest.Campfire). */
+	UFUNCTION(BlueprintCallable, Category = "Forest")
+	AForestBuilding* BuildFree(FName Recipe, FVector Location);
+
 	bool CanAfford(FName Recipe) const;
 
 	bool IsBuildMenuOpen() const { return bBuildMenu; }
@@ -84,6 +89,10 @@ public:
 	const TArray<TObjectPtr<AForestAnimal>>& GetAnimals() const { return Animals; }
 	/** An animal that came to the forest during the game (UForestBonds): it can be fed and tamed like the others. */
 	void AddAnimal(AForestAnimal* Animal);
+
+	/** Pickups made and dropped with the squares of the endless world (AForestEndlessWorld). */
+	void AddPickup(AForestPickup* Pickup);
+	void RemovePickup(AForestPickup* Pickup);
 
 	/** Paints a Kenney piece (log, stone, bush...) with the colours the World Builder gave the same piece in this world. */
 	void DressLikeWorld(class UStaticMeshComponent* Component) const;
@@ -153,6 +162,10 @@ private:
 	AForestPickup* NearestPickup(const FVector& From) const;
 	AForestAnimal* NearestAnimal(const FVector& From) const;
 	AForestBuilding* NearestFeeder(const FVector& From, float Range) const;
+	/** A campfire or lantern within reach of E (closer than any animal in reach). */
+	AForestBuilding* NearestFuelBuilding(const FVector& From) const;
+	FText FuelPrompt(const AForestBuilding* Building) const;
+	void Refuel(AForestBuilding* Building);
 	void CountTamed();
 
 	FString SaveSlot() const;

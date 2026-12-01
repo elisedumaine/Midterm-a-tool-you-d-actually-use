@@ -61,9 +61,9 @@ public:
 /**
  * The survival life of the player, on top of the hearts (UForestSurvival):
  *
- * - Hunger: a food bar that empties with time.  C eats from the basket
- *   (berries, mushrooms); by a campfire the food is cooked and feeds more.
- *   Starving costs hearts.
+ * - Hunger: a food bar that empties with time.  C eats the best meal of the
+ *   basket: cooked meals first (cooked on a campfire with K, UForestHearth),
+ *   raw berries and mushrooms last.  Starving costs hearts.
  * - Hidden chests: wooden chests hidden behind rocks and at the foot of trees.
  *   They wink when the player is close; E opens them.  Inside: tools,
  *   weapons, seeds, food.
@@ -75,7 +75,7 @@ public:
  *   rain); E harvests them when ripe, and they grow again.
  * - Calendar: the game counts the days from the moment the player started it,
  *   with real dates (the first day is the real day they began), and keeps a
- *   dated journal of what happened (J).
+ *   dated diary of what happened (the first page of the journal, J: UForestJournal).
  *
  * It lives in every game world by itself and draws its own bars, hotbar,
  * date and journal.  Everything is saved between Play sessions; F9 starts over.
@@ -99,6 +99,10 @@ public:
 	/** A chest somewhere hidden around a point; returns false if no spot was found. */
 	bool SpawnChestNear(const FVector& Around, float MinDistance, float MaxDistance, bool bStar);
 	AForestChest* SpawnChestAt(const FVector& Location, bool bStar, float Yaw = 0.0f, bool bOpened = false);
+	/** Any chest (opened or not) within a distance of a point. */
+	bool HasChestNear(const FVector& Location, float Range) const;
+	/** The saved life (chests, garden) is back: new chests can be placed without doubling saved ones. */
+	bool HasStarted() const { return bStarted; }
 
 	/** For tests and the presentation: gives a tool or seeds. */
 	UFUNCTION(BlueprintCallable, Category = "Forest|Life")
@@ -111,11 +115,12 @@ public:
 	FString DateText() const;
 	FString DayText() const;
 	const FString& GetPrompt() const { return Prompt; }
-	bool IsJournalOpen() const { return bJournal; }
 	const TArray<FString>& GetJournal() const { return Journal; }
 	/** The hotbar: what the player has, in order (Hands first). */
 	TArray<FName> Hotbar() const;
 	FName GetHeld() const { return Held; }
+	/** A burning torch in the player's hand. */
+	bool HasTorchLit() const { return Held == TEXT("Torch") && Gear.Contains(TEXT("Torch")); }
 	FString ThingName(FName Thing) const;
 	/** 0..1 use left in a tool, or -1 for things that do not wear out. */
 	float WearLeft(FName Thing) const;
@@ -162,7 +167,6 @@ private:
 
 	bool bStarted = false;
 	bool bActive = false;
-	bool bJournal = false;
 	float Food = MaxFood;
 	float StarveTimer = 0.0f;
 	float SaveTimer = 0.0f;

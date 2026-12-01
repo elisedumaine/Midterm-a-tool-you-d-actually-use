@@ -48,6 +48,24 @@ namespace
 		{
 			ForestWallet::Add(World, Args.IsEmpty() ? 50 : FCString::Atoi(*Args[0]));
 		}));
+
+	FAutoConsoleCommandWithWorld GShopCommand(
+		TEXT("Forest.Shop"),
+		TEXT("Opens or closes the shop, as U does (for tests and the presentation)."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (UForestShop* Shop = UForestShop::Get(World))
+			{
+				if (Shop->IsOpen())
+				{
+					Shop->Close();
+				}
+				else
+				{
+					Shop->Open();
+				}
+			}
+		}));
 }
 
 // --- Fireflies --------------------------------------------------------------------
@@ -464,23 +482,64 @@ void UForestShop::Open()
 	Controller->SetInputMode(InputMode);
 
 	// A mirror: the camera in front of the player, a little to the side of the page.
+	// A hill, a trunk or a rock may stand there: it turns around the player, then
+	// comes closer, until it sees their head, chest and feet, above the ground.
 	const FVector Body = Player->GetActorLocation();
-	const FVector Forward = Player->GetActorForwardVector();
-	FVector Spot = Body + Forward * 300.0f + FVector(0.0f, 0.0f, 25.0f);
-	FHitResult Hit;
+	const float FacingYaw = Player->GetActorRotation().Yaw;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ForestShopCamera), false, Player);
-	if (World->LineTraceSingleByChannel(Hit, Body + FVector(0.0f, 0.0f, 25.0f), Spot, ECC_Camera, Params))
+	auto SpotAt = [&](float Yaw, float Reach)
 	{
-		Spot = Hit.Location + (Body - Hit.Location).GetSafeNormal() * 20.0f;
+		FVector Spot = Body + FRotator(0.0f, Yaw, 0.0f).Vector() * Reach + FVector(0.0f, 0.0f, 40.0f);
+		FHitResult Ground;
+		if (World->LineTraceSingleByChannel(Ground, Spot + FVector(0.0f, 0.0f, 400.0f), Spot - FVector(0.0f, 0.0f, 1000.0f), ECC_Visibility, Params))
+		{
+			Spot.Z = FMath::Max(Spot.Z, Ground.ImpactPoint.Z + 90.0f);
+		}
+		return Spot;
+	};
+	auto SeesPlayer = [&](const FVector& Spot)
+	{
+		// Head, chest and knees (lower, the line would graze the ground on a slope).
+		for (const float Height : {70.0f, 0.0f, -40.0f})
+		{
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, Spot, Body + FVector(0.0f, 0.0f, Height), ECC_Visibility, Params))
+			{
+				return false;
+			}
+		}
+		// Not inside a canopy, a trunk or a rock (as the portrait camera checks, AForestIntroDirector::SeesPlayer).
+		return !World->OverlapAnyTestByChannel(Spot, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(25.0f), Params);
+	};
+	FVector Spot = SpotAt(FacingYaw, 180.0f);
+	bool bClear = false;
+	for (const float Reach : {300.0f, 240.0f, 180.0f})
+	{
+		for (const float Turn : {0.0f, 25.0f, -25.0f, 50.0f, -50.0f, 80.0f, -80.0f, 115.0f, -115.0f, 150.0f, -150.0f, 180.0f})
+		{
+			const FVector Candidate = SpotAt(FacingYaw + Turn, Reach);
+			if (SeesPlayer(Candidate))
+			{
+				Spot = Candidate;
+				bClear = true;
+				break;
+			}
+		}
+		if (bClear)
+		{
+			break;
+		}
 	}
-	FRotator Look = (Body - Spot).Rotation();
+	// Aimed at the chest; closer in (under a tree, against a rock), a wider lens keeps head and feet in.
+	FRotator Look = (Body + FVector(0.0f, 0.0f, 20.0f) - Spot).Rotation();
 	Look.Yaw -= 12.0f;
+	const float Lens = FMath::Clamp(50.0f * 300.0f / FMath::Max(FVector::Dist(Spot, Body), 1.0f), 50.0f, 80.0f);
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Camera = World->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), Spot, Look, SpawnParams);
 	if (Camera)
 	{
-		Camera->GetCameraComponent()->SetFieldOfView(50.0f);
+		Camera->GetCameraComponent()->SetFieldOfView(Lens);
 		Camera->GetCameraComponent()->bConstrainAspectRatio = false;
 		Controller->SetViewTargetWithBlend(Camera, 0.6f, VTBlend_EaseInOut, 2.0f);
 	}

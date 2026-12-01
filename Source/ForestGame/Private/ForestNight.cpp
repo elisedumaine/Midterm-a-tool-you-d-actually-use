@@ -53,7 +53,7 @@ bool UForestNight::IsInLight(const FVector& Where) const
 	{
 		const FName Type = It->GetBuildingType();
 		const float Radius = Type == TEXT("Campfire") ? CampfireLight : Type == TEXT("Lantern") ? LanternLight : 0.0f;
-		if (Radius > 0.0f && FVector::Dist2D(Where, It->GetActorLocation()) < Radius)
+		if (Radius > 0.0f && It->IsBurning() && FVector::Dist2D(Where, It->GetActorLocation()) < Radius)
 		{
 			return true;
 		}

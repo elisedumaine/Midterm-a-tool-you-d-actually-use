@@ -41,6 +41,12 @@ enum class EAnimalState : uint8
  * Each species is a Blueprint (BP_Deer, BP_Bunny, BP_Fox...) that sets its
  * mesh, animations, size, speed and how shy it is; its tastes and habits come
  * from the species table in ForestAnimal.cpp.
+ *
+ * On top of the kit's animations, a procedural layer moves the body in code
+ * (Animate): the bunny hops, every animal bobs as it walks, leans into its
+ * turns, tilts with the slope, breathes, jumps when startled or happy, shivers
+ * when it growls, and turns its body to watch a player who carries food.  It
+ * also has a voice (synthesised sounds: a call per species, growl, munching).
  */
 UCLASS(Blueprintable)
 class FORESTGAME_API AForestAnimal : public AActor
@@ -128,6 +134,9 @@ public:
 	void Restore(float SavedTrust, bool bSavedTame, bool bSavedStaying, const FVector& SavedHome);
 	FVector GetHome() const { return Home; }
 
+	/** Starts a new life somewhere else (the endless world brings wild animals back near the player). */
+	void Relocate(const FVector& NewHome);
+
 	/** Moves into one of the player's shelters: it now lives around it (see UForestBonds). */
 	void MoveIn(const FVector& NewHome);
 	bool HasMovedIn() const { return bMovedIn; }
@@ -200,6 +209,13 @@ protected:
 
 private:
 	void ApplySpecies();
+	/** The needs and the behaviour (everything Tick did before the procedural layer). */
+	void Think(float DeltaSeconds);
+	/** The procedural layer on the mesh: hops, bob, lean, slope, breath, startle, shiver, glance. */
+	void Animate(float DeltaSeconds);
+	/** Plays one of the animal sounds (SW_IWB_Animal_<Name>) at the animal. */
+	void Voice(const TCHAR* Name, float Volume, float Pitch);
+	void SpeciesCall(float Volume, float Pitch);
 	void SetState(EAnimalState NewState, float Duration = 0.0f);
 	void PlayAnim(UAnimationAsset* Anim, bool bLoop, float Rate = 1.0f);
 	/** Turns toward and walks to a point; returns false if something blocks the way. */
@@ -243,6 +259,28 @@ private:
 	/** Where it hides from the rain or sleeps; recomputed when the need starts. */
 	FVector Refuge = FVector::ZeroVector;
 	bool bHasRefuge = false;
+
+	// --- Procedural layer --------------------------------------------------------
+	FVector MeshBaseLocation = FVector::ZeroVector;
+	FQuat MeshBaseRotation = FQuat::Identity;
+	FVector MeshBaseScale = FVector::OneVector;
+	FVector LastLocation = FVector::ZeroVector;
+	float LastYaw = 0.0f;
+	float Stride = 0.0f;
+	float SmoothSpeed = 0.0f;
+	float Lean = 0.0f;
+	float SlopePitch = 0.0f;
+	float SlopeTimer = 0.0f;
+	float Glance = 0.0f;
+	/** A jump in progress: height above the ground and its speed (cm, cm/s). */
+	float JumpHeight = 0.0f;
+	float JumpSpeed = 0.0f;
+	float Squash = 0.0f;
+	float BreathPhase = 0.0f;
+	float VoiceCooldown = 0.0f;
+	float ChatterTime = 0.0f;
+	EAnimalState LastState = EAnimalState::Wander;
+	bool bHops = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimationAsset> CurrentAnim;

@@ -53,6 +53,12 @@ private:
 
 	void Nightfall();
 	void PlacePlayerInForest();
+	/**
+	 * Room in front of a spot for the body to lie down (the fall carries it about two
+	 * metres): nothing solid in the way, and no tree close (a pine's lowest branches
+	 * reach the ground but have no collision).
+	 */
+	bool HasRoomToLie(const FVector& Feet, const FVector& Facing, const TArray<FVector>& Trees) const;
 	void SetMorningLight() const;
 	void SetMeshPose(float Lying, float Breath);
 	ACameraActor* SpawnCamera(const FVector& Location, const FRotator& Rotation, float Fov);
@@ -65,6 +71,8 @@ private:
 	 * comes closer.  Returns the preferred spot if none is clear.
 	 */
 	FVector FindClearShot(const FVector& Target, float PreferredYaw, float Distance, float Height, float MinAboveGround) const;
+	/** The middle of the player's body as it really is (lying, the fall carries it far from the capsule). */
+	FVector BodyCenter() const;
 	void Skip();
 	void FinishIntro();
 

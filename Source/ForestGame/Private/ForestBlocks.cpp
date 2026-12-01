@@ -12,6 +12,8 @@
 #include "ForestCrafting.h"
 #include "ForestGame.h"
 #include "ForestGameManager.h"
+#include "ForestHouse.h"
+#include "ForestJournal.h"
 #include "ForestLanguage.h"
 #include "ForestLife.h"
 #include "ForestSky.h"
@@ -328,6 +330,12 @@ FVector UForestBlocks::CenterOf(const FIntVector& Cell)
 	return (FVector(Cell) + FVector(0.5f)) * CellSize;
 }
 
+bool UForestBlocks::WantsInput() const
+{
+	const UForestHouse* House = UForestHouse::Get(GetWorld());
+	return bBlockMode || bCraftMenu || (House && House->WantsInput());
+}
+
 bool UForestBlocks::ShowsHud() const
 {
 	const UWorld* World = GetWorld();
@@ -451,6 +459,11 @@ void UForestBlocks::Tick(float DeltaSeconds)
 		CheckTimer = 0.25f;
 		bPlayerHome = IsHome(Player->GetActorLocation());
 		bNearWorkbench = NearWorkbench(Player->GetActorLocation());
+		AllRoofSpots = RoofSpots;
+		if (const UForestHouse* House = UForestHouse::Get(World))
+		{
+			AllRoofSpots.Append(House->GetRoofSpots());
+		}
 	}
 
 	// The title screen, the wake-up and sleep hold the player still: no keys.
@@ -725,6 +738,10 @@ void UForestBlocks::Rebuild()
 
 bool UForestBlocks::IsHome(const FVector& Where) const
 {
+	if (const UForestHouse* House = UForestHouse::Get(GetWorld()); House && House->IsHome(Where))
+	{
+		return true;
+	}
 	if (Blocks.IsEmpty())
 	{
 		return false;
@@ -761,7 +778,7 @@ bool UForestBlocks::FindRoofSpot(const FVector& From, float Range, FVector& OutS
 {
 	float Best = Range;
 	bool bFound = false;
-	for (const FVector& Spot : RoofSpots)
+	for (const FVector& Spot : AllRoofSpots)
 	{
 		const float Distance = FVector::Dist2D(From, Spot);
 		if (Distance < Best)
@@ -790,8 +807,8 @@ void UForestBlocks::Sleep(APlayerController* Controller, APawn* Player)
 	}
 	if (!bPlayerHome)
 	{
-		Say(ForestLanguage::Pick(TEXT("Too dangerous out here. Build a home first: walls on four sides and a roof (G)."),
-			TEXT("Trop dangereux ici. Construis d'abord une maison : quatre murs et un toit (G).")), 4.0f);
+		Say(ForestLanguage::Pick(TEXT("Too dangerous out here. Build a home first: a house (M) or blocks (G), closed on four sides, with a roof."),
+			TEXT("Trop dangereux ici. Construis d'abord une maison (M) ou des blocs (G) : fermée des quatre côtés, avec un toit.")), 4.0f);
 		return;
 	}
 	bSleeping = true;
@@ -833,6 +850,21 @@ void UForestBlocks::UpdateSleep(float DeltaSeconds, APlayerController* Controlle
 }
 
 // --- Crafting -------------------------------------------------------------------------
+
+FName UForestBlocks::RecipeKey(int32 Index)
+{
+	return CraftRecipes().IsValidIndex(Index) ? FName(CraftRecipes()[Index].English) : NAME_None;
+}
+
+FString UForestBlocks::RecipeName(int32 Index) const
+{
+	return CraftRecipes().IsValidIndex(Index) ? FString(ForestLanguage::Pick(CraftRecipes()[Index].English, CraftRecipes()[Index].French)) : FString();
+}
+
+FString UForestBlocks::RecipeCost(int32 Index) const
+{
+	return CraftRecipes().IsValidIndex(Index) ? CostText(CraftRecipes()[Index].Cost) : FString();
+}
 
 int32 UForestBlocks::NumRecipes() const
 {
@@ -903,6 +935,10 @@ void UForestBlocks::Craft(int32 Index)
 		Manager->AddItem(Recipe.Out, Recipe.Amount);
 	}
 	Say(ForestLanguage::Format(ForestLanguage::Pick(TEXT("Made: %s"), TEXT("Fabriqué : %s")), ForestLanguage::Pick(Recipe.English, Recipe.French)), 2.5f);
+	if (UForestJournal* Journal = UForestJournal::Get(GetWorld()))
+	{
+		Journal->NoteMade(RecipeKey(Index));
+	}
 }
 
 bool UForestBlocks::NearWorkbench(const FVector& From) const

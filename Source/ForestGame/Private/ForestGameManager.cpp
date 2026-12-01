@@ -8,8 +8,10 @@
 #include "ForestBlocks.h"
 #include "ForestBuilding.h"
 #include "ForestCrafting.h"
+#include "ForestEndlessWorld.h"
 #include "ForestGame.h"
 #include "ForestHUD.h"
+#include "ForestJournal.h"
 #include "ForestLanguage.h"
 #include "ForestPickup.h"
 #include "ForestSaveGame.h"
@@ -92,6 +94,11 @@ void AForestGameManager::BeginPlay()
 	for (TActorIterator<AForestPickup> It(GetWorld()); It; ++It)
 	{
 		Pickups.Add(*It);
+	}
+	// The endless world has no edge: build, gather and roam anywhere.
+	if (AForestEndlessWorld::Get(this))
+	{
+		WorldRadius = 1.0e9f;
 	}
 
 	// Where the trees and rocks of the generated forest stand, and the colours it paints its pieces with.
@@ -309,6 +316,11 @@ FName AForestGameManager::BestFoodFor(const AForestAnimal* Animal) const
 	if (!Animal)
 	{
 		return NAME_None;
+	}
+	// A cooked treat for the wild ones (the tame ones are fed with ordinary food).
+	if (!Animal->IsTame() && Count(ForestCrafting::AnimalTreat) > 0)
+	{
+		return ForestCrafting::AnimalTreat;
 	}
 	if (Count(Animal->FavoriteFood) > 0)
 	{
@@ -599,6 +611,11 @@ void AForestGameManager::UpdatePrompt(const APawn* Player)
 		Prompt = FText::FromString(FOREST_PRINTF(TEXT("[E]  Pick up %s"), TEXT("[E]  Ramasser : %s"), *ForestCrafting::ItemName(Pickup->Item, Pickup->Amount)));
 		return;
 	}
+	if (const AForestBuilding* Fire = NearestFuelBuilding(From))
+	{
+		Prompt = FuelPrompt(Fire);
+		return;
+	}
 	if (const AForestAnimal* Animal = NearestAnimal(From))
 	{
 		const FString To = AnimalName(Animal, true);
@@ -679,6 +696,11 @@ void AForestGameManager::Interact()
 		return;
 	}
 
+	if (AForestBuilding* Fire = NearestFuelBuilding(From))
+	{
+		Refuel(Fire);
+		return;
+	}
 	if (AForestAnimal* Animal = NearestAnimal(From))
 	{
 		const FString Name = Capitalized(AnimalName(Animal));
@@ -717,7 +739,9 @@ void AForestGameManager::Interact()
 		else if (!Animal->IsTame())
 		{
 			const int32 Percent = FMath::RoundToInt(Animal->GetTrust() * 100.0f);
-			ShowMessage(FText::FromString(Food == Animal->FavoriteFood
+			ShowMessage(FText::FromString(Food == ForestCrafting::AnimalTreat
+				? FOREST_PRINTF(TEXT("A treat cooked just for it! %s trusts you much more (%d%%)."), TEXT("Une friandise cuisinée rien que pour lui ! %s te fait bien plus confiance (%d%%)."), *Name, Percent)
+				: Food == Animal->FavoriteFood
 				? FOREST_PRINTF(TEXT("Yum, its favourite! %s trusts you more (%d%%)."), TEXT("Miam, son préféré ! %s te fait plus confiance (%d%%)."), *Name, Percent)
 				: FOREST_PRINTF(TEXT("Yum! %s trusts you a little more (%d%%)."), TEXT("Miam ! %s te fait un peu plus confiance (%d%%)."), *Name, Percent)), 3.0f);
 		}
@@ -742,6 +766,95 @@ void AForestGameManager::Interact()
 			return;
 		}
 	}
+}
+
+// --- Fire -----------------------------------------------------------------
+
+AForestBuilding* AForestGameManager::NearestFuelBuilding(const FVector& From) const
+{
+	AForestBuilding* Best = nullptr;
+	float BestDistance = 300.0f;
+	for (AForestBuilding* Building : Buildings)
+	{
+		if (Building && Building->UsesFuel())
+		{
+			const float Distance = FVector::Dist2D(From, Building->GetActorLocation());
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				Best = Building;
+			}
+		}
+	}
+	// A tame animal sleeping by the fire: E pets it when the player stands closer to it.
+	if (Best)
+	{
+		if (const AForestAnimal* Animal = NearestAnimal(From))
+		{
+			if (FVector::Dist2D(From, Animal->GetActorLocation()) < BestDistance)
+			{
+				return nullptr;
+			}
+		}
+	}
+	return Best;
+}
+
+FText AForestGameManager::FuelPrompt(const AForestBuilding* Building) const
+{
+	const bool bFire = Building->GetBuildingType() == TEXT("Campfire");
+	const int32 Seconds = FMath::CeilToInt(Building->GetFuel());
+	const FString Left = FString::Printf(TEXT("%d:%02d"), Seconds / 60, Seconds % 60);
+	const FName Item = Building->GetFuelItem();
+	if (Building->GetFuel() > Building->GetMaxFuel() - Building->GetSecondsPerFuel() * 0.5f)
+	{
+		return FText::FromString(bFire
+			? FOREST_PRINTF(TEXT("The fire is full of wood (%s left)"), TEXT("Le feu est plein de bois (encore %s)"), *Left)
+			: FOREST_PRINTF(TEXT("The lantern is full (%s of light)"), TEXT("La lanterne est pleine (%s de lumière)"), *Left));
+	}
+	if (Count(Item) <= 0 && !(bFire && Count(ForestCrafting::Charcoal) > 0))
+	{
+		return FText::FromString(bFire
+			? (Seconds > 0 ? FOREST_PRINTF(TEXT("The fire needs wood (%s left)"), TEXT("Le feu a besoin de bois (encore %s)"), *Left)
+				: FString(ForestLanguage::Pick(TEXT("The fire is out. Bring wood to light it again."), TEXT("Le feu est éteint. Rapporte du bois pour le rallumer."))))
+			: (Seconds > 0 ? FOREST_PRINTF(TEXT("The lantern needs resin (%s left)"), TEXT("La lanterne a besoin de résine (encore %s)"), *Left)
+				: FString(ForestLanguage::Pick(TEXT("The lantern is empty. Resin lights it (wood piles, the axe on trees)."), TEXT("La lanterne est vide. La résine l'allume (tas de bois, hache sur les arbres).")))));
+	}
+	if (Seconds <= 0)
+	{
+		return FText::FromString(bFire
+			? FString(ForestLanguage::Pick(TEXT("[E]  Light the fire with a log"), TEXT("[E]  Rallumer le feu avec une bûche")))
+			: FString(ForestLanguage::Pick(TEXT("[E]  Fill the lantern with resin"), TEXT("[E]  Remplir la lanterne de résine"))));
+	}
+	return FText::FromString(bFire
+		? FOREST_PRINTF(TEXT("[E]  Add a log to the fire (%s left)"), TEXT("[E]  Ajouter une bûche au feu (encore %s)"), *Left)
+		: FOREST_PRINTF(TEXT("[E]  Add resin to the lantern (%s left)"), TEXT("[E]  Ajouter de la résine à la lanterne (encore %s)"), *Left));
+}
+
+void AForestGameManager::Refuel(AForestBuilding* Building)
+{
+	FName Item = Building->GetFuelItem();
+	// No wood: charcoal (a meal burnt on the fire) burns like two logs.
+	const bool bCharcoal = Item == ForestCrafting::Wood && Count(Item) <= 0 && Count(ForestCrafting::Charcoal) > 0;
+	if (bCharcoal)
+	{
+		Item = ForestCrafting::Charcoal;
+	}
+	if (Count(Item) <= 0 || !Building->AddFuel())
+	{
+		ShowMessage(FuelPrompt(Building), 2.5f);
+		return;
+	}
+	if (bCharcoal)
+	{
+		Building->AddFuel();
+	}
+	AddItem(Item, -1);
+	const int32 Seconds = FMath::CeilToInt(Building->GetFuel());
+	ShowMessage(FText::FromString(Building->GetBuildingType() == TEXT("Campfire")
+		? FOREST_PRINTF(TEXT("The fire crackles: %d:%02d of fire."), TEXT("Le feu crépite : %d:%02d de feu."), Seconds / 60, Seconds % 60)
+		: FOREST_PRINTF(TEXT("The lantern is filled: %d:%02d of light."), TEXT("La lanterne est remplie : %d:%02d de lumière."), Seconds / 60, Seconds % 60)), 2.5f);
+	SaveCamp();
 }
 
 void AForestGameManager::CountTamed()
@@ -885,8 +998,27 @@ void AForestGameManager::PlaceBuilding()
 		Buildings.Add(Building);
 	}
 	ShowMessage(FText::FromString(FOREST_PRINTF(TEXT("%s built!"), TEXT("%s construit !"), *RecipeName(*Recipe))), 2.5f);
+	if (UForestJournal* Journal = UForestJournal::Get(this))
+	{
+		Journal->NoteMade(Recipe->Id);
+	}
 	CancelPlacing();
 	SaveCamp();
+}
+
+AForestBuilding* AForestGameManager::BuildFree(FName Recipe, FVector Location)
+{
+	if (!ForestCrafting::FindRecipe(Recipe))
+	{
+		return nullptr;
+	}
+	AForestBuilding* Building = SpawnBuilding(Recipe, FTransform(Location), false);
+	if (Building)
+	{
+		Buildings.Add(Building);
+		SaveCamp();
+	}
+	return Building;
 }
 
 void AForestGameManager::CancelPlacing()
@@ -925,6 +1057,7 @@ void AForestGameManager::SaveCamp()
 			Saved.Type = Building->GetBuildingType();
 			Saved.Transform = Building->GetActorTransform();
 			Saved.Food = Building->GetFood();
+			Saved.Fuel = Building->GetFuel();
 		}
 	}
 	for (const AForestAnimal* Animal : Animals)
@@ -954,11 +1087,21 @@ void AForestGameManager::LoadCamp()
 		return;
 	}
 	Items = Save->Items;
+	const AForestEndlessWorld* Endless = AForestEndlessWorld::Get(this);
 	for (const FForestSavedBuilding& Saved : Save->Buildings)
 	{
-		if (AForestBuilding* Building = SpawnBuilding(Saved.Type, Saved.Transform, false))
+		// In the endless world the land may have changed since the save: the camp sits on today's ground.
+		FTransform Where = Saved.Transform;
+		if (Endless)
+		{
+			FVector Spot = Where.GetLocation();
+			Spot.Z = Endless->HeightAt(Spot.X, Spot.Y);
+			Where.SetLocation(Spot);
+		}
+		if (AForestBuilding* Building = SpawnBuilding(Saved.Type, Where, false))
 		{
 			Building->SetFood(Saved.Food);
+			Building->SetFuel(Saved.Fuel);
 			Buildings.Add(Building);
 		}
 	}
@@ -1002,6 +1145,19 @@ void AForestGameManager::ResetCamp()
 	CountTamed();
 	ShowMessage(FText::FromString(ForestLanguage::Pick(TEXT("A fresh camp: basket, buildings and the animals' trust are cleared."),
 		TEXT("Nouveau camp : panier, constructions et confiance des animaux effacés."))), 5.0f);
+}
+
+void AForestGameManager::AddPickup(AForestPickup* Pickup)
+{
+	if (Pickup)
+	{
+		Pickups.AddUnique(Pickup);
+	}
+}
+
+void AForestGameManager::RemovePickup(AForestPickup* Pickup)
+{
+	Pickups.Remove(Pickup);
 }
 
 void AForestGameManager::AddAnimal(AForestAnimal* Animal)

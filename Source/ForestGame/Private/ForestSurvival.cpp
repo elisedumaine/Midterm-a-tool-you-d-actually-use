@@ -7,9 +7,12 @@
 #include "ForestAnimal.h"
 #include "ForestBlocks.h"
 #include "ForestBuilding.h"
+#include "ForestEndlessWorld.h"
 #include "ForestGame.h"
 #include "ForestGameManager.h"
+#include "ForestJournal.h"
 #include "ForestLanguage.h"
+#include "ForestLife.h"
 #include "ForestSky.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -289,7 +292,7 @@ bool UForestSurvival::NearCampfire(const FVector& From) const
 {
 	for (TActorIterator<AForestBuilding> It(GetWorld()); It; ++It)
 	{
-		if (It->GetBuildingType() == TEXT("Campfire") && FVector::Dist2D(From, It->GetActorLocation()) < CampfireWarmth)
+		if (It->GetBuildingType() == TEXT("Campfire") && It->IsBurning() && FVector::Dist2D(From, It->GetActorLocation()) < CampfireWarmth)
 		{
 			return true;
 		}
@@ -361,10 +364,11 @@ void UForestSurvival::Tick(float DeltaSeconds)
 		return;
 	}
 
-	// Safe: hearts grow back, quickly by the fire.
+	// Safe: hearts grow back, quickly by the fire, twice as fast on a full stomach.
 	if (Health < MaxHealth)
 	{
-		RegrowTimer += DeltaSeconds;
+		const UForestLife* Life = UForestLife::Get(World);
+		RegrowTimer += DeltaSeconds * (Life && Life->GetFood() >= 80.0f ? 2.0f : 1.0f);
 		if (RegrowTimer >= (NearCampfire(From) ? RegrowSecondsByFire : RegrowSeconds))
 		{
 			RegrowTimer = 0.0f;
@@ -385,7 +389,7 @@ void UForestSurvival::Bite(AForestAnimal* Animal)
 	}
 }
 
-void UForestSurvival::Hurt(int32 HalfHearts, AActor* Source)
+void UForestSurvival::Hurt(int32 HalfHearts, AActor* Source, bool bKnockBack)
 {
 	if (bFainted || HalfHearts <= 0)
 	{
@@ -396,7 +400,8 @@ void UForestSurvival::Hurt(int32 HalfHearts, AActor* Source)
 	RegrowTimer = 0.0f;
 
 	APlayerController* Controller = GetWorld()->GetFirstPlayerController();
-	if (ACharacter* Player = Controller ? Cast<ACharacter>(Controller->GetPawn()) : nullptr)
+	ACharacter* Player = Controller ? Cast<ACharacter>(Controller->GetPawn()) : nullptr;
+	if (Player && bKnockBack)
 	{
 		// Knocked back, away from what bit.
 		FVector Away = Source ? Player->GetActorLocation() - Source->GetActorLocation() : -Player->GetActorForwardVector();
@@ -417,6 +422,10 @@ void UForestSurvival::Heal(int32 HalfHearts)
 
 void UForestSurvival::Faint()
 {
+	if (UForestJournal* Journal = UForestJournal::Get(this))
+	{
+		Journal->NoteFaint();
+	}
 	bFainted = true;
 	bWokenUp = false;
 	FaintTime = FaintSeconds;
@@ -451,12 +460,22 @@ void UForestSurvival::WakeUp()
 			break;
 		}
 	}
-	if (!bByFire)
+	AForestEndlessWorld* Endless = AForestEndlessWorld::Get(this);
+	if (!bByFire && Endless)
+	{
+		Spot = Endless->GetStartSpot() + FVector(0.0f, 0.0f, 150.0f);
+	}
+	else if (!bByFire)
 	{
 		if (AActor* Start = UGameplayStatics::GetActorOfClass(this, APlayerStart::StaticClass()))
 		{
 			Spot = Start->GetActorLocation();
 		}
+	}
+	if (Endless)
+	{
+		// The land there may be far away: made now, with its collision, before the player lands.
+		Endless->PrepareAround(Spot);
 	}
 	Player->TeleportTo(Spot, Player->GetActorRotation());
 	Player->EnableInput(Controller);

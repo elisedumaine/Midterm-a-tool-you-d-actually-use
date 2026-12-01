@@ -14,6 +14,7 @@
 #include "EngineUtils.h"
 #include "ForestGameManager.h"
 #include "ForestIntroWidget.h"
+#include "ForestEndlessWorld.h"
 #include "ForestLanguage.h"
 #include "ForestSky.h"
 #include "ForestWakeUp.h"
@@ -50,12 +51,15 @@ namespace
 	constexpr float EyesOpenStart = 14.2f;
 	constexpr float EyesOpenEnd = 18.5f;
 	constexpr float LowShotAt = 18.5f;
-	constexpr float SitStart = 21.0f;
-	constexpr float SitEnd = 24.0f;
-	constexpr float StandStart = 25.0f;
-	constexpr float StandEnd = 28.0f;
-	constexpr float BackToPlayerAt = 25.5f;
-	constexpr float WakeEnd = 31.0f;
+	constexpr float LowShotBlend = 3.0f;
+	// The camera reaches the body at 21.5: a few breaths asleep in the grass before stirring.
+	constexpr float AsleepLineAt = 22.4f;
+	constexpr float SitStart = 27.0f;
+	constexpr float SitEnd = 30.0f;
+	constexpr float StandStart = 31.0f;
+	constexpr float StandEnd = 34.0f;
+	constexpr float BackToPlayerAt = 31.5f;
+	constexpr float WakeEnd = 37.0f;
 }
 
 AForestIntroDirector::AForestIntroDirector()
@@ -123,6 +127,20 @@ bool AForestIntroDirector::SeesPlayer(const FVector& From, const FVector& Target
 	}
 	// Not inside a trunk, a rock or the hill itself.
 	return !GetWorld()->OverlapAnyTestByChannel(From, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(25.0f), Params);
+}
+
+FVector AForestIntroDirector::BodyCenter() const
+{
+	if (!PlayerCharacter)
+	{
+		return FVector::ZeroVector;
+	}
+	const USkeletalMeshComponent* Mesh = PlayerCharacter->GetMesh();
+	if (Mesh && Mesh->DoesSocketExist(TEXT("pelvis")) && Mesh->DoesSocketExist(TEXT("head")))
+	{
+		return (Mesh->GetSocketLocation(TEXT("pelvis")) + Mesh->GetSocketLocation(TEXT("head"))) * 0.5f;
+	}
+	return PlayerCharacter->GetActorLocation() - FVector(0.0f, 0.0f, 45.0f);
 }
 
 FVector AForestIntroDirector::FindClearShot(const FVector& Target, float PreferredYaw, float Distance, float Height, float MinAboveGround) const
@@ -411,8 +429,9 @@ void AForestIntroDirector::TickWaking(float DeltaSeconds)
 	LineAt(W, DeltaSeconds, 8.2f, TEXT("The forest breathes slowly. So do you."), TEXT("La forêt respire lentement. Toi aussi."));
 	LineAt(W, DeltaSeconds, 11.8f, TEXT("Light slips between the branches..."), TEXT("La lumière se glisse entre les branches..."));
 	LineAt(W, DeltaSeconds, 15.6f, TEXT("You open your eyes."), TEXT("Tu ouvres les yeux."));
+	LineAt(W, DeltaSeconds, AsleepLineAt, TEXT("You lie in the wet grass, still half asleep..."), TEXT("Tu es allongée dans l'herbe mouillée, encore à moitié endormie..."));
 	LineAt(W, DeltaSeconds, SitStart + 0.4f, TEXT("Slowly, you rise. The forest has been waiting for you."), TEXT("Lentement, tu te relèves. La forêt t'attendait."));
-	if (IntroWidget && ((W >= 19.0f && W - DeltaSeconds < 19.0f) || (W >= 28.0f && W - DeltaSeconds < 28.0f)))
+	if (IntroWidget && ((W >= 19.0f && W - DeltaSeconds < 19.0f) || (W >= StandEnd && W - DeltaSeconds < StandEnd)))
 	{
 		IntroWidget->HideLine();
 	}
@@ -428,20 +447,21 @@ void AForestIntroDirector::TickWaking(float DeltaSeconds)
 	if (!bLowShot && W >= LowShotAt && PlayerCharacter)
 	{
 		bLowShot = true;
-		// Beside the player, low in the grass, wherever no trunk or slope hides them.
-		const FVector Body = PlayerCharacter->GetActorLocation();
-		const FVector LookAt = Body - FVector(0.0f, 0.0f, 45.0f);
+		// Beside the player and a little above, looking down at them asleep in the grass
+		// (low, the grass would hide the body), wherever no trunk or slope is in the way.
+		const FVector LookAt = BodyCenter();
 		const float SideYaw = PlayerCharacter->GetActorRotation().Yaw + 90.0f + 18.0f;
-		const FVector Spot = FindClearShot(LookAt, SideYaw, 380.0f, 30.0f, 50.0f);
+		const FVector Spot = FindClearShot(LookAt, SideYaw, 380.0f, 140.0f, 90.0f);
 		LowCamera = SpawnCamera(Spot, (LookAt - Spot).Rotation(), 55.0f);
 		if (LowCamera)
 		{
-			PlayerController->SetViewTargetWithBlend(LowCamera, 4.5f, VTBlend_EaseInOut, 2.0f);
+			PlayerController->SetViewTargetWithBlend(LowCamera, LowShotBlend, VTBlend_EaseInOut, 2.0f);
 		}
 	}
 	if (LowCamera && PlayerCharacter)
 	{
-		const FVector Body = PlayerCharacter->GetActorLocation() - FVector(0.0f, 0.0f, 45.0f - 60.0f * Ease(W, SitStart, StandEnd));
+		// Follows the body as it sits up and stands.
+		const FVector Body = BodyCenter();
 		// Drifts closer, but never into the ground, a trunk, or too close.
 		const FVector Toward = (Body - LowCamera->GetActorLocation()).GetSafeNormal2D();
 		FVector Next = LowCamera->GetActorLocation() + Toward * 12.0f * DeltaSeconds;
@@ -575,6 +595,33 @@ void AForestIntroDirector::Skip()
 
 // --- Where and when to wake up ---------------------------------------------
 
+bool AForestIntroDirector::HasRoomToLie(const FVector& Feet, const FVector& Facing, const TArray<FVector>& Trees) const
+{
+	for (const FVector& Tree : Trees)
+	{
+		if (FVector::Dist2D(Tree, Feet + Facing * 110.0f) < 250.0f || FVector::Dist2D(Tree, Feet + Facing * 220.0f) < 250.0f)
+		{
+			return false;
+		}
+	}
+	// The fall lays the body down about two metres in front of where the player stood:
+	// nothing in the way at body height, and open ground under the head.
+	UWorld* World = GetWorld();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ForestIntroRoom), false, PlayerCharacter);
+	FHitResult Hit;
+	for (const float Height : {25.0f, 60.0f})
+	{
+		const FVector From = Feet + FVector(0.0f, 0.0f, Height);
+		if (World->LineTraceSingleByChannel(Hit, From, From + Facing * 240.0f, ECC_Visibility, Params))
+		{
+			return false;
+		}
+	}
+	const FVector Head = Feet + Facing * 220.0f;
+	return World->LineTraceSingleByChannel(Hit, Head + FVector(0.0f, 0.0f, 300.0f), Head - FVector(0.0f, 0.0f, 300.0f), ECC_Visibility, Params)
+		&& Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("IWB_Terrain"));
+}
+
 void AForestIntroDirector::PlacePlayerInForest()
 {
 	UWorld* World = GetWorld();
@@ -584,6 +631,8 @@ void AForestIntroDirector::PlacePlayerInForest()
 	}
 
 	TArray<FVector> TreePoints;
+	const bool bEndless = AForestEndlessWorld::Get(World) != nullptr;
+	const FVector Near = PlayerCharacter->GetActorLocation();
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		TArray<UStaticMeshComponent*> MeshComponents;
@@ -611,7 +660,8 @@ void AForestIntroDirector::PlacePlayerInForest()
 				for (int32 Index = 0; Index < InstanceCount && TreePoints.Num() < 240; Index += Step)
 				{
 					FTransform InstanceTransform;
-					if (Instanced->GetInstanceTransform(Index, InstanceTransform, true))
+					if (Instanced->GetInstanceTransform(Index, InstanceTransform, true)
+						&& (!bEndless || FVector::Dist2D(InstanceTransform.GetLocation(), Near) < 6000.0f))
 					{
 						TreePoints.Add(InstanceTransform.GetLocation());
 					}
@@ -656,24 +706,29 @@ void AForestIntroDirector::PlacePlayerInForest()
 	const float CapsuleHalfHeight = PlayerCharacter->GetCapsuleComponent()
 		? PlayerCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()
 		: 90.0f;
-	for (const float Distance : {300.0f, 450.0f, 650.0f, 850.0f})
+	// First a spot with room for the body to lie down; failing that, any open ground.
+	for (const bool bNeedRoom : {true, false})
 	{
-		for (int32 Step = 0; Step < 8; ++Step)
+		for (const float Distance : {300.0f, 450.0f, 650.0f, 850.0f, 1100.0f})
 		{
-			const float Angle = Step * PI / 4.0f;
-			const FVector Spot = BestPoint + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * Distance;
-			FHitResult GroundHit;
-			const FVector TraceStart(Spot.X, Spot.Y, Spot.Z + 16000.0f);
-			const FVector TraceEnd(Spot.X, Spot.Y, Spot.Z - 16000.0f);
-			if (World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_Visibility, Params)
-				&& GroundHit.GetActor() && GroundHit.GetActor()->ActorHasTag(TEXT("IWB_Terrain")))
+			for (int32 Step = 0; Step < 8; ++Step)
 			{
-				PlayerCharacter->SetActorLocation(GroundHit.ImpactPoint + FVector(0.0f, 0.0f, CapsuleHalfHeight + 3.0f), false, nullptr, ETeleportType::TeleportPhysics);
-				// Face the tree: the sky shot looks up into its leaves.
-				FVector ToTree = BestPoint - GroundHit.ImpactPoint;
-				PlayerCharacter->SetActorRotation(FRotator(0.0f, ToTree.Rotation().Yaw, 0.0f));
-				PlayerController->SetControlRotation(FRotator(-10.0f, ToTree.Rotation().Yaw, 0.0f));
-				return;
+				const float Angle = Step * PI / 4.0f;
+				const FVector Spot = BestPoint + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * Distance;
+				FHitResult GroundHit;
+				const FVector TraceStart(Spot.X, Spot.Y, Spot.Z + 16000.0f);
+				const FVector TraceEnd(Spot.X, Spot.Y, Spot.Z - 16000.0f);
+				if (World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_Visibility, Params)
+					&& GroundHit.GetActor() && GroundHit.GetActor()->ActorHasTag(TEXT("IWB_Terrain"))
+					&& (!bNeedRoom || HasRoomToLie(GroundHit.ImpactPoint, (BestPoint - GroundHit.ImpactPoint).GetSafeNormal2D(), TreePoints)))
+				{
+					PlayerCharacter->SetActorLocation(GroundHit.ImpactPoint + FVector(0.0f, 0.0f, CapsuleHalfHeight + 3.0f), false, nullptr, ETeleportType::TeleportPhysics);
+					// Face the tree: the sky shot looks up into its leaves.
+					FVector ToTree = BestPoint - GroundHit.ImpactPoint;
+					PlayerCharacter->SetActorRotation(FRotator(0.0f, ToTree.Rotation().Yaw, 0.0f));
+					PlayerController->SetControlRotation(FRotator(-10.0f, ToTree.Rotation().Yaw, 0.0f));
+					return;
+				}
 			}
 		}
 	}

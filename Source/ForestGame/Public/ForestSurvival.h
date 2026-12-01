@@ -41,8 +41,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Forest|Survival")
 	int32 GetMaxHealth() const { return MaxHealth; }
 
+	/** Costs hearts; a bite also knocks the player back (cold and hunger do not). */
 	UFUNCTION(BlueprintCallable, Category = "Forest|Survival")
-	void Hurt(int32 HalfHearts, AActor* Source);
+	void Hurt(int32 HalfHearts, AActor* Source, bool bKnockBack = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Forest|Survival")
 	void Heal(int32 HalfHearts);

@@ -32,9 +32,8 @@ namespace
 	const FLinearColor CreatorCream(0.97f, 0.95f, 0.88f, 1.0f);
 	const FLinearColor CreatorNight(0.01f, 0.015f, 0.02f, 1.0f);
 
-	// Round world: the share of the World Builder's strongest curve (iwb_curved_world.py, MAX_CURVATURE).
-	const float CreatorMaxCurvature = 1.0f / 30000.0f;
-	const float CreatorRoundnesses[] = {0.0f, 0.2f, 0.4f, 0.7f, 1.0f};
+	// The world is always a little round (iwb_curved_world.py: drop = Curvature * distance^2).
+	const float CreatorCurvature = 0.2f / 30000.0f;
 	const int32 CreatorNightBeasts[] = {2, 6, 10};
 	/** A day of the living sky lasts 12 minutes (the clock stands still on the title and the pages). */
 	const float CreatorDayMinutes = 12.0f;
@@ -66,18 +65,6 @@ namespace
 		case 2: return ForestLanguage::Pick(TEXT("Autumn"), TEXT("Automne"));
 		case 3: return ForestLanguage::Pick(TEXT("Winter"), TEXT("Hiver"));
 		default: return ForestLanguage::Pick(TEXT("Summer"), TEXT("Été"));
-		}
-	}
-
-	FString CreatorRoundnessLabel(int32 Index)
-	{
-		switch (Index)
-		{
-		case 0: return ForestLanguage::Pick(TEXT("Flat"), TEXT("Plat"));
-		case 1: return ForestLanguage::Pick(TEXT("Gentle curve"), TEXT("Légèrement rond"));
-		case 3: return ForestLanguage::Pick(TEXT("Very round"), TEXT("Très rond"));
-		case 4: return ForestLanguage::Pick(TEXT("Tiny planet"), TEXT("Petite planète"));
-		default: return ForestLanguage::Pick(TEXT("Round"), TEXT("Rond"));
 		}
 	}
 
@@ -121,12 +108,10 @@ FForestSetup FForestSetup::Load()
 	{
 		GConfig->GetInt(CreatorSection, TEXT("Season"), Setup.Season, GGameUserSettingsIni);
 		GConfig->GetInt(CreatorSection, TEXT("Weather"), Setup.Weather, GGameUserSettingsIni);
-		GConfig->GetInt(CreatorSection, TEXT("Roundness"), Setup.Roundness, GGameUserSettingsIni);
 		GConfig->GetInt(CreatorSection, TEXT("Nights"), Setup.Nights, GGameUserSettingsIni);
 	}
 	Setup.Season = CreatorWrap(Setup.Season, 4);
 	Setup.Weather = CreatorWrap(Setup.Weather, Weathers().Num());
-	Setup.Roundness = CreatorWrap(Setup.Roundness, UE_ARRAY_COUNT(CreatorRoundnesses));
 	Setup.Nights = CreatorWrap(Setup.Nights, UE_ARRAY_COUNT(CreatorNightBeasts));
 	return Setup;
 }
@@ -139,7 +124,6 @@ void FForestSetup::Save() const
 	}
 	GConfig->SetInt(CreatorSection, TEXT("Season"), Season, GGameUserSettingsIni);
 	GConfig->SetInt(CreatorSection, TEXT("Weather"), Weather, GGameUserSettingsIni);
-	GConfig->SetInt(CreatorSection, TEXT("Roundness"), Roundness, GGameUserSettingsIni);
 	GConfig->SetInt(CreatorSection, TEXT("Nights"), Nights, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
@@ -178,7 +162,7 @@ void FForestSetup::ApplyWorld(UWorld* World, bool bWeather) const
 	{
 		if (Collection->GetScalarParameterByName(TEXT("Curvature")))
 		{
-			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, TEXT("Curvature"), CreatorMaxCurvature * CreatorRoundnesses[Roundness]);
+			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, TEXT("Curvature"), CreatorCurvature);
 		}
 	}
 	if (bWeather)
@@ -229,7 +213,6 @@ FString UForestCreator::WorldValue(int32 Row) const
 	{
 	case 0: return CreatorSeasonLabel(Setup.Season);
 	case 1: return ForestLanguage::Weather(Setup.WeatherName());
-	case 2: return CreatorRoundnessLabel(Setup.Roundness);
 	default: return CreatorNightsLabel(Setup.Nights);
 	}
 }
@@ -240,7 +223,6 @@ void UForestCreator::StepWorld(int32 Row, int32 Step)
 	{
 	case 0: Setup.Season = CreatorWrap(Setup.Season + Step, 4); break;
 	case 1: Setup.Weather = CreatorWrap(Setup.Weather + Step, FForestSetup::Weathers().Num()); break;
-	case 2: Setup.Roundness = CreatorWrap(Setup.Roundness + Step, UE_ARRAY_COUNT(CreatorRoundnesses)); break;
 	default: Setup.Nights = CreatorWrap(Setup.Nights + Step, UE_ARRAY_COUNT(CreatorNightBeasts)); break;
 	}
 	// Seen at once on the forest behind the page.
@@ -419,8 +401,7 @@ void UForestCreator::ShowPage(int32 NewPage)
 			int32 Color;	// the part's colour on the same line, or -1
 		};
 		const FLookRow Rows[] = {
-			{TEXT("Body"), TEXT("Corps"), EForestLookPart::Body, -1},
-			{TEXT("Head"), TEXT("Tête"), EForestLookPart::Head, -1},
+			{TEXT("Silhouette"), TEXT("Silhouette"), EForestLookPart::Body, -1},
 			{TEXT("Skin"), TEXT("Peau"), EForestLookPart::Skin, -1},
 			{TEXT("Hair"), TEXT("Cheveux"), EForestLookPart::Hair, (int32)EForestLookPart::HairColor},
 			{TEXT("Face"), TEXT("Visage"), EForestLookPart::Face, -1},
@@ -481,7 +462,6 @@ void UForestCreator::ShowPage(int32 NewPage)
 		const TCHAR* Labels[][2] = {
 			{TEXT("Season"), TEXT("Saison")},
 			{TEXT("Weather"), TEXT("Météo")},
-			{TEXT("Round world"), TEXT("Monde rond")},
 			{TEXT("Nights"), TEXT("Nuits")},
 		};
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Labels); ++Index)

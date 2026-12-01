@@ -9,16 +9,37 @@ const FName ForestCrafting::Stone(TEXT("Stone"));
 const FName ForestCrafting::Plank(TEXT("Plank"));
 const FName ForestCrafting::Fiber(TEXT("Fiber"));
 const FName ForestCrafting::Resin(TEXT("Resin"));
+const FName ForestCrafting::RoastBerries(TEXT("RoastBerries"));
+const FName ForestCrafting::GrilledMushroom(TEXT("GrilledMushroom"));
+const FName ForestCrafting::ForestSoup(TEXT("ForestSoup"));
+const FName ForestCrafting::HerbTea(TEXT("HerbTea"));
+const FName ForestCrafting::BerryJam(TEXT("BerryJam"));
+const FName ForestCrafting::MushroomStew(TEXT("MushroomStew"));
+const FName ForestCrafting::ForestFeast(TEXT("ForestFeast"));
+const FName ForestCrafting::Herbs(TEXT("Herbs"));
+const FName ForestCrafting::AnimalTreat(TEXT("AnimalTreat"));
+const FName ForestCrafting::Charcoal(TEXT("Charcoal"));
 
 const TArray<FName>& ForestCrafting::Items()
 {
-	static const TArray<FName> List = {Mushroom, Berry, Wood, Stone, Plank, Fiber, Resin};
+	static const TArray<FName> List = {Mushroom, Berry, Wood, Stone, Plank, Fiber, Resin, Herbs, Charcoal, AnimalTreat,
+		RoastBerries, GrilledMushroom, ForestSoup, HerbTea, BerryJam, MushroomStew, ForestFeast};
 	return List;
 }
 
 bool ForestCrafting::IsFood(FName Item)
 {
 	return Item == Mushroom || Item == Berry;
+}
+
+bool ForestCrafting::IsMeal(FName Item)
+{
+	return Item == RoastBerries || Item == GrilledMushroom || Item == ForestSoup || Item == HerbTea || Item == BerryJam || Item == MushroomStew || Item == ForestFeast;
+}
+
+bool ForestCrafting::AlwaysListed(FName Item)
+{
+	return Item == Mushroom || Item == Berry || Item == Wood || Item == Stone || Item == Plank || Item == Fiber || Item == Resin;
 }
 
 FString ForestCrafting::ItemName(FName Item, int32 Count)
@@ -52,6 +73,46 @@ FString ForestCrafting::ItemName(FName Item, int32 Count)
 	else if (Item == Resin)
 	{
 		Name = ForestLanguage::Pick(TEXT("resin"), TEXT("résine"));
+	}
+	else if (Item == RoastBerries)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("roast berry skewers") : TEXT("roast berry skewer"), bMany ? TEXT("brochettes de baies") : TEXT("brochette de baies"));
+	}
+	else if (Item == GrilledMushroom)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("grilled mushrooms") : TEXT("grilled mushroom"), bMany ? TEXT("champignons grillés") : TEXT("champignon grillé"));
+	}
+	else if (Item == ForestSoup)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("bowls of forest soup") : TEXT("bowl of forest soup"), bMany ? TEXT("bols de soupe des bois") : TEXT("bol de soupe des bois"));
+	}
+	else if (Item == HerbTea)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("cups of herb tea") : TEXT("cup of herb tea"), bMany ? TEXT("tisanes") : TEXT("tisane"));
+	}
+	else if (Item == BerryJam)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("pots of berry jam") : TEXT("pot of berry jam"), bMany ? TEXT("pots de confiture") : TEXT("pot de confiture"));
+	}
+	else if (Item == MushroomStew)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("mushroom stews") : TEXT("mushroom stew"), bMany ? TEXT("ragoûts de champignons") : TEXT("ragoût de champignons"));
+	}
+	else if (Item == ForestFeast)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("forest feasts") : TEXT("forest feast"), bMany ? TEXT("festins de la forêt") : TEXT("festin de la forêt"));
+	}
+	else if (Item == Herbs)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("wild herbs") : TEXT("wild herb"), bMany ? TEXT("herbes sauvages") : TEXT("herbe sauvage"));
+	}
+	else if (Item == AnimalTreat)
+	{
+		Name = ForestLanguage::Pick(bMany ? TEXT("animal treats") : TEXT("animal treat"), bMany ? TEXT("friandises") : TEXT("friandise"));
+	}
+	else if (Item == Charcoal)
+	{
+		Name = ForestLanguage::Pick(TEXT("charcoal"), TEXT("charbon"));
 	}
 	else
 	{

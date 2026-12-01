@@ -15,10 +15,12 @@
 #include "ForestBuilding.h"
 #include "ForestChest.h"
 #include "ForestCrafting.h"
+#include "ForestEndlessWorld.h"
 #include "ForestCrop.h"
 #include "ForestEvents.h"
 #include "ForestGame.h"
 #include "ForestGameManager.h"
+#include "ForestHearth.h"
 #include "ForestLanguage.h"
 #include "ForestNightBeast.h"
 #include "ForestSky.h"
@@ -374,54 +376,6 @@ namespace
 						Hotbar
 					]
 				]
-				// Right: the journal (J).
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Right)
-				.VAlign(VAlign_Center)
-				.Padding(FMargin(0.0f, 0.0f, 30.0f, 0.0f))
-				[
-					SNew(SBox)
-					.WidthOverride(520.0f)
-					.Visibility_Lambda([Weak]() { return Weak.IsValid() && Weak->IsJournalOpen() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-					[
-						SNew(SBorder)
-						.BorderImage(Panel())
-						.BorderBackgroundColor(FLinearColor(0.08f, 0.06f, 0.03f, 0.82f))
-						.Padding(FMargin(22.0f, 16.0f))
-						[
-							SNew(SVerticalBox)
-							+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 10.0f))
-							[
-								SNew(STextBlock)
-								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
-								.ColorAndOpacity(FLinearColor(0.95f, 0.8f, 0.5f, 1.0f))
-								.Text_Lambda([]() { return FText::FromString(ForestText(TEXT("Survival journal   [J]"), TEXT("Carnet de survie   [J]"), TEXT("Diario de supervivencia   [J]"), TEXT("Diario di sopravvivenza   [J]"))); })
-							]
-							+ SVerticalBox::Slot().AutoHeight()
-							[
-								SNew(STextBlock)
-								.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
-								.ColorAndOpacity(Cream)
-								.AutoWrapText(true)
-								.Text_Lambda([Weak]()
-								{
-									if (!Weak.IsValid())
-									{
-										return FText::GetEmpty();
-									}
-									// The newest first.
-									const TArray<FString>& Lines = Weak->GetJournal();
-									TArray<FString> Shown;
-									for (int32 Index = Lines.Num() - 1; Index >= 0 && Shown.Num() < 12; --Index)
-									{
-										Shown.Add(Lines[Index]);
-									}
-									return FText::FromString(FString::Join(Shown, TEXT("\n")));
-								})
-							]
-						]
-					]
-				]
 			];
 		}
 	};
@@ -550,16 +504,14 @@ void UForestLife::ReadKeys(APlayerController* Controller, APawn* Player)
 	const AForestGameManager* Manager = AForestGameManager::Get(GetWorld());
 	// The build menu owns the number keys, the mouse and E while it is open.
 	const UForestBlocks* Blocks = UForestBlocks::Get(GetWorld());
-	const bool bBuilding = (Manager && (Manager->IsBuildMenuOpen() || Manager->IsPlacing())) || (Blocks && Blocks->WantsInput());
+	const UForestHearth* Hearth = UForestHearth::Get(GetWorld());
+	const bool bBuilding = (Manager && (Manager->IsBuildMenuOpen() || Manager->IsPlacing())) || (Blocks && Blocks->WantsInput())
+		|| (Hearth && Hearth->WantsInput());
 
 	if (Pressed(EKeys::F9))
 	{
 		ResetLife(Player);
 		return;
-	}
-	if (Pressed(EKeys::J))
-	{
-		bJournal = !bJournal;
 	}
 	if (Pressed(EKeys::C))
 	{
@@ -598,7 +550,10 @@ void UForestLife::ReadKeys(APlayerController* Controller, APawn* Player)
 void UForestLife::UpdateHunger(float DeltaSeconds, APawn* Player)
 {
 	const float Before = Food;
-	Food = FMath::Max(0.0f, Food - DeltaSeconds * MaxFood / HungerSeconds);
+	// Warm soup in the belly: hunger comes back twice as slowly.
+	const UForestHearth* Hearth = UForestHearth::Get(GetWorld());
+	const float Rate = Hearth && Hearth->IsSated() ? 0.0f : Hearth && Hearth->IsWarm() ? 0.5f : 1.0f;
+	Food = FMath::Max(0.0f, Food - DeltaSeconds * Rate * MaxFood / HungerSeconds);
 	if (Before >= 25.0f && Food < 25.0f)
 	{
 		Say(ForestText(TEXT("You are getting very hungry... Eat something (C)!"), TEXT("Tu as très faim... Mange quelque chose (C) !"),
@@ -616,7 +571,7 @@ void UForestLife::UpdateHunger(float DeltaSeconds, APawn* Player)
 		StarveTimer = 0.0f;
 		if (UForestSurvival* Survival = UForestSurvival::Get(GetWorld()))
 		{
-			Survival->Hurt(1, Player);
+			Survival->Hurt(1, Player, false);
 		}
 		Say(ForestText(TEXT("You are starving! Eat something (C)."), TEXT("Tu meurs de faim ! Mange quelque chose (C)."),
 			TEXT("¡Te mueres de hambre! Come algo (C)."), TEXT("Stai morendo di fame! Mangia qualcosa (C).")), 3.0f);
@@ -635,48 +590,100 @@ void UForestLife::Eat(APawn* Player)
 		Say(ForestText(TEXT("You are not hungry."), TEXT("Tu n'as pas faim."), TEXT("No tienes hambre."), TEXT("Non hai fame.")), 2.0f);
 		return;
 	}
-	// Mushrooms fill more than berries; eat whichever the basket holds.
-	FName Meal = NAME_None;
-	float Gain = 0.0f;
-	if (Manager->Count(ForestCrafting::Mushroom) > 0)
+	// The meal of the basket the player needs most: what fills the hunger without
+	// wasting much, what heals when hurt, soup or tea when the night is coming.
+	struct FMeal
 	{
-		Meal = ForestCrafting::Mushroom;
-		Gain = 22.0f;
-	}
-	else if (Manager->Count(ForestCrafting::Berry) > 0)
+		FName Item;
+		float Gain;
+		int32 HalfHearts;
+	};
+	static const FMeal Meals[] = {
+		{ForestCrafting::ForestFeast, 100.0f, 10},
+		{ForestCrafting::MushroomStew, 85.0f, 3},
+		{ForestCrafting::ForestSoup, 70.0f, 2},
+		{ForestCrafting::BerryJam, 45.0f, 0},
+		{ForestCrafting::GrilledMushroom, 40.0f, 1},
+		{ForestCrafting::RoastBerries, 35.0f, 0},
+		{ForestCrafting::HerbTea, 10.0f, 2},
+		{ForestCrafting::Mushroom, 18.0f, 0},
+		{ForestCrafting::Berry, 10.0f, 0},
+	};
+	UForestSurvival* Survival = UForestSurvival::Get(GetWorld());
+	UForestHearth* Hearth = UForestHearth::Get(GetWorld());
+	const int32 Hurt = Survival ? Survival->GetMaxHealth() - Survival->GetHealth() : 0;
+	const AForestSky* Sky = AForestSky::Get(GetWorld());
+	const bool bNightComing = Sky && (Sky->IsNight() || Sky->GetHour() > 18.0f);
+	const float Need = MaxFood - Food;
+	const FMeal* Meal = nullptr;
+	float BestScore = -1000.0f;
+	for (const FMeal& Candidate : Meals)
 	{
-		Meal = ForestCrafting::Berry;
-		Gain = 12.0f;
+		if (Manager->Count(Candidate.Item) <= 0)
+		{
+			continue;
+		}
+		float Score = FMath::Min(Candidate.Gain, Need) - FMath::Max(0.0f, Candidate.Gain - Need) * 0.3f + FMath::Min(Candidate.HalfHearts, Hurt) * 12.0f;
+		if (bNightComing && Hearth && !Hearth->IsWarm() && Candidate.Item == ForestCrafting::ForestSoup)
+		{
+			Score += 25.0f;
+		}
+		if (bNightComing && Candidate.Item == ForestCrafting::HerbTea)
+		{
+			Score += 15.0f;
+		}
+		if (Candidate.Item == ForestCrafting::ForestFeast && Need < 60.0f && Hurt < 4)
+		{
+			// Too good to waste on a small hunger.
+			Score -= 60.0f;
+		}
+		if (!ForestCrafting::IsMeal(Candidate.Item))
+		{
+			Score -= 8.0f;
+		}
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Meal = &Candidate;
+		}
 	}
-	if (Meal == NAME_None)
+	if (!Meal)
 	{
 		Say(ForestText(TEXT("Your basket has nothing to eat. Find berries or mushrooms, or grow some!"), TEXT("Ton panier est vide. Trouve des baies ou des champignons, ou fais-en pousser !"),
 			TEXT("Tu cesta no tiene comida. ¡Busca bayas o setas, o cultívalas!"), TEXT("Il tuo cesto è vuoto. Trova bacche o funghi, o coltivali!")), 3.0f);
 		return;
 	}
-	// By a campfire the food is cooked: it feeds more and warms the heart.
-	bool bCooked = false;
-	for (TActorIterator<AForestBuilding> It(GetWorld()); It; ++It)
+	Manager->AddItem(Meal->Item, -1);
+	Food = FMath::Min(MaxFood, Food + Meal->Gain);
+	if (Survival && Meal->HalfHearts > 0)
 	{
-		if (It->GetBuildingType() == TEXT("Campfire") && FVector::Dist2D(It->GetActorLocation(), Player->GetActorLocation()) < 450.0f)
-		{
-			bCooked = true;
-			break;
-		}
+		Survival->Heal(Meal->HalfHearts);
 	}
-	Manager->AddItem(Meal, -1);
-	Food = FMath::Min(MaxFood, Food + Gain * (bCooked ? 1.6f : 1.0f));
-	if (bCooked)
+	const FString What = ForestCrafting::ItemName(Meal->Item, 1);
+	if (ForestCrafting::IsMeal(Meal->Item) && Hearth)
 	{
-		if (UForestSurvival* Survival = UForestSurvival::Get(GetWorld()))
-		{
-			Survival->Heal(1);
-		}
+		// Its effects (warm, night eyes, light feet...) and a word about it.
+		Hearth->OnAte(Meal->Item);
 	}
-	const FString What = ForestCrafting::ItemName(Meal, 1);
-	Say(bCooked
-		? ForestLanguage::Format(ForestText(TEXT("You grill a %s over the fire. Delicious!"), TEXT("Tu fais griller : %s. Délicieux !"), TEXT("Asas: %s. ¡Delicioso!"), TEXT("Arrostisci: %s. Delizioso!")), *What)
-		: ForestLanguage::Format(ForestText(TEXT("You eat a %s."), TEXT("Tu manges : %s."), TEXT("Comes: %s."), TEXT("Mangi: %s.")), *What), 2.0f);
+	else if (ForestCrafting::IsMeal(Meal->Item))
+	{
+		Say(ForestLanguage::Format(ForestLanguage::Pick(TEXT("You eat a %s. Delicious!"), TEXT("Tu manges : %s. Délicieux !")), *What), 2.5f);
+	}
+	else if (Meal->Item == ForestCrafting::Mushroom && FMath::FRand() < 0.3f)
+	{
+		// Raw mushrooms do not always agree with you.
+		if (Survival)
+		{
+			Survival->Hurt(1, nullptr, false);
+		}
+		Say(ForestLanguage::Pick(TEXT("Ugh, that raw mushroom tasted wrong... A tummy ache! Cook them on the fire (K)."),
+			TEXT("Beurk, ce champignon cru n'avait pas bon goût... Mal au ventre ! Fais-les cuire au feu (K).")), 3.5f);
+	}
+	else
+	{
+		Say(ForestLanguage::Format(ForestLanguage::Pick(TEXT("You eat a raw %s. Cooked on the fire (K), it would feed you much more."),
+			TEXT("Tu manges cru : %s. Cuit au feu (K), ça nourrirait bien plus.")), *What), 3.0f);
+	}
 }
 
 // --- Held things -------------------------------------------------------------
@@ -1269,6 +1276,10 @@ void UForestLife::GatherSpots()
 		WorldRadius = It->WorldRadius;
 		break;
 	}
+	if (AForestEndlessWorld::Get(GetWorld()))
+	{
+		WorldRadius = 1.0e9f;
+	}
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
 		TArray<UInstancedStaticMeshComponent*> Components;
@@ -1344,6 +1355,18 @@ AForestChest* UForestLife::SpawnChestAt(const FVector& Location, bool bStar, flo
 		Chests.Add(Chest);
 	}
 	return Chest;
+}
+
+bool UForestLife::HasChestNear(const FVector& Location, float Range) const
+{
+	for (const AForestChest* Chest : Chests)
+	{
+		if (Chest && FVector::Dist2D(Chest->GetActorLocation(), Location) < Range)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UForestLife::SpawnChestNear(const FVector& Around, float MinDistance, float MaxDistance, bool bStar)

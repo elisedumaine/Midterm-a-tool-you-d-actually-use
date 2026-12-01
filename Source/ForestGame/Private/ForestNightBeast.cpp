@@ -227,7 +227,8 @@ bool AForestNightBeast::NearestLight(const FVector& From, FVector& OutLight, flo
 	{
 		const FName Type = It->GetBuildingType();
 		const float Radius = Type == TEXT("Campfire") ? CampfireLight : Type == TEXT("Lantern") ? LanternLight : 0.0f;
-		if (Radius <= 0.0f)
+		// A fire out of wood or an empty lantern keeps nothing away.
+		if (Radius <= 0.0f || !It->IsBurning())
 		{
 			continue;
 		}

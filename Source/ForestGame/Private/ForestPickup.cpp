@@ -88,6 +88,26 @@ void AForestPickup::Configure(FName NewItem)
 			Berries->AddInstance(FTransform(FRotator::ZeroRotator, Spot, FVector(0.035f)));
 		}
 	}
+	else if (Item == ForestCrafting::Herbs)
+	{
+		// A low tuft of fragrant herbs, a brighter green than the grass around it.
+		Mesh->SetStaticMesh(LoadMesh(TEXT("/Game/WorldBuilder/Imported/Kenney/plant_flatTall.plant_flatTall")));
+		SetActorScale3D(FVector(2.2f));
+		Amount = 2;
+		PulseAmount = 0.04f;
+		SpinSpeed = 0.0f;
+		RegrowSeconds = 200.0f;
+		if (UMaterialInterface* Tint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WorldBuilder/Materials/M_IWB_Tint.M_IWB_Tint")))
+		{
+			UMaterialInstanceDynamic* Green = UMaterialInstanceDynamic::Create(Tint, this);
+			Green->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.22f, 0.62f, 0.18f));
+			Green->SetScalarParameterValue(TEXT("Sway"), 0.4f);
+			for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+			{
+				Mesh->SetMaterial(Slot, Green);
+			}
+		}
+	}
 	DisplayName = FText::FromString(ForestCrafting::ItemName(Item));
 	BaseLocation = GetActorLocation();
 	BaseScale = GetActorScale3D();
@@ -159,6 +179,21 @@ void AForestPickup::Tick(float DeltaSeconds)
 		SetActorHiddenInGame(true);
 		bVanished = true;
 		RegrowLeft = RegrowSeconds;
+	}
+}
+
+void AForestPickup::StartGathered(float SecondsLeft)
+{
+	bCollected = true;
+	bVanished = true;
+	RegrowLeft = SecondsLeft;
+	if (IsBush())
+	{
+		Berries->SetVisibility(false);
+	}
+	else
+	{
+		SetActorHiddenInGame(true);
 	}
 }
 

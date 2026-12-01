@@ -214,6 +214,8 @@ private:
 	float TimeToChange = 0.0f;
 	float WetSurfaces = 0.0f;
 	float SnowCover = 0.0f;
+	/** 1 while the player is under one of their roofs: the rain and snow around the camera fade out. */
+	float Indoors = 0.0f;
 
 	// What the scene looked like before the sky took over.
 	float SunIntensity = 8.0f;

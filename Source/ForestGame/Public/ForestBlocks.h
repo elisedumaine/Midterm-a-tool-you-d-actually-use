@@ -61,16 +61,16 @@ public:
 	static constexpr float CellSize = 100.0f;
 	static constexpr int32 NumTypes = 6;
 
-	/** True while the block mode or the crafting panel owns the mouse and the number keys. */
-	bool WantsInput() const { return bBlockMode || bCraftMenu; }
+	/** True while the block mode, the crafting panel or the house mode (M, UForestHouse) owns the mouse and the number keys. */
+	bool WantsInput() const;
 
-	/** Walls on four sides and a roof above this point. */
+	/** Walls on four sides and a roof above this point (blocks), or a closed room of a house (UForestHouse). */
 	bool IsHome(const FVector& Where) const;
 
 	/** The glow blocks that light the night. */
 	const TArray<FVector>& GetGlowSpots() const { return GlowSpots; }
-	/** Every dry spot under the player's roofs. */
-	const TArray<FVector>& GetRoofSpots() const { return RoofSpots; }
+	/** Every dry spot under the player's roofs (blocks and houses). */
+	const TArray<FVector>& GetRoofSpots() const { return AllRoofSpots; }
 
 	/** The nearest dry spot under one of the player's roofs. */
 	bool FindRoofSpot(const FVector& From, float Range, FVector& OutSpot) const;
@@ -113,6 +113,10 @@ public:
 	bool CanAffordBlock(int32 Type) const;
 	int32 NumRecipes() const;
 	FString RecipeText(int32 Index) const;
+	/** For the journal: a recipe's key (its English name), its name and its cost. */
+	static FName RecipeKey(int32 Index);
+	FString RecipeName(int32 Index) const;
+	FString RecipeCost(int32 Index) const;
 	bool CanCraft(int32 Index) const;
 	bool IsNearWorkbench() const { return bNearWorkbench; }
 
@@ -161,6 +165,8 @@ private:
 	TMap<FIntVector, uint8> Blocks;
 	TArray<FVector> GlowSpots;
 	TArray<FVector> RoofSpots;
+	/** RoofSpots and the houses' dry spots together. */
+	TArray<FVector> AllRoofSpots;
 
 	UPROPERTY(Transient) TObjectPtr<AActor> Holder;
 	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;

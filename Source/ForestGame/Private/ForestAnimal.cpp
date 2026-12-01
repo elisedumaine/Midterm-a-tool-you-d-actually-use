@@ -12,6 +12,8 @@
 #include "ForestSky.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -81,6 +83,16 @@ void AForestAnimal::BeginPlay()
 	PauseTime = FMath::FRandRange(0.5f, 4.0f);
 	Hunger = FMath::FRandRange(0.1f, 0.55f);
 	PlayAnim(IdleAnim, true);
+
+	// The procedural layer moves the mesh around where the Blueprint put it.
+	MeshBaseLocation = Mesh->GetRelativeLocation();
+	MeshBaseRotation = Mesh->GetRelativeRotation().Quaternion();
+	MeshBaseScale = Mesh->GetRelativeScale3D();
+	LastLocation = GetActorLocation();
+	LastYaw = GetActorRotation().Yaw;
+	BreathPhase = FMath::FRandRange(0.0f, 2.0f * PI);
+	ChatterTime = FMath::FRandRange(10.0f, 40.0f);
+	bHops = DisplayName.ToString().Equals(TEXT("the bunny"), ESearchCase::IgnoreCase);
 }
 
 void AForestAnimal::Restore(float SavedTrust, bool bSavedTame, bool bSavedStaying, const FVector& SavedHome)
@@ -98,6 +110,18 @@ void AForestAnimal::Restore(float SavedTrust, bool bSavedTame, bool bSavedStayin
 	}
 }
 
+void AForestAnimal::Relocate(const FVector& NewHome)
+{
+	Home = NewHome;
+	SetActorLocation(NewHome + FVector(0.0f, 0.0f, Capsule->GetScaledCapsuleHalfHeight()));
+	SnapToGround();
+	LastLocation = GetActorLocation();
+	Meal = nullptr;
+	bHasRefuge = false;
+	PickWanderTarget();
+	SetState(EAnimalState::Wander);
+}
+
 void AForestAnimal::MoveIn(const FVector& NewHome)
 {
 	bMovedIn = true;
@@ -110,7 +134,8 @@ void AForestAnimal::MoveIn(const FVector& NewHome)
 
 bool AForestAnimal::Eats(FName Food) const
 {
-	return ForestCrafting::IsFood(Food) || Food == FavoriteFood;
+	// Every animal loves the treat cooked for it on the fire.
+	return ForestCrafting::IsFood(Food) || Food == FavoriteFood || Food == ForestCrafting::AnimalTreat;
 }
 
 bool AForestAnimal::PlayerHasFood() const
@@ -320,6 +345,12 @@ void AForestAnimal::SnapToGround()
 void AForestAnimal::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	Think(DeltaSeconds);
+	Animate(DeltaSeconds);
+}
+
+void AForestAnimal::Think(float DeltaSeconds)
+{
 	StateTime -= DeltaSeconds;
 	ForageCooldown -= DeltaSeconds;
 	if (State != EAnimalState::Sleeping)
@@ -727,7 +758,8 @@ bool AForestAnimal::Feed(AActor* Feeder, FName Food)
 		return false;
 	}
 	// Each meal raises its trust; its favourite food counts double.
-	const float Step = (Food == FavoriteFood ? 2.0f : 1.0f) / FMath::Max(1, MealsToTame);
+	// Each meal raises its trust; its favourite food counts double, a cooked treat triple.
+	const float Step = (Food == ForestCrafting::AnimalTreat ? 3.0f : Food == FavoriteFood ? 2.0f : 1.0f) / FMath::Max(1, MealsToTame);
 	Trust = FMath::Min(1.0f, Trust + Step);
 	Hunger = 0.0f;
 	Meal = nullptr;
@@ -778,4 +810,184 @@ void AForestAnimal::ToggleStay()
 void AForestAnimal::Dance()
 {
 	SetState(EAnimalState::Dancing, 12.0f);
+}
+
+// --- Procedural layer ----------------------------------------------------------
+
+void AForestAnimal::Animate(float DeltaSeconds)
+{
+	if (!Mesh || DeltaSeconds <= 0.0f)
+	{
+		return;
+	}
+	// How it really moved this frame (whatever the behaviour asked for).
+	const FVector Here = GetActorLocation();
+	const float Speed = FVector::Dist2D(Here, LastLocation) / DeltaSeconds;
+	const float YawRate = FRotator::NormalizeAxis(GetActorRotation().Yaw - LastYaw) / DeltaSeconds;
+	LastLocation = Here;
+	LastYaw = GetActorRotation().Yaw;
+	// A teleport (loading, moving in) is not a sprint.
+	SmoothSpeed = FMath::FInterpTo(SmoothSpeed, Speed > 3000.0f ? 0.0f : Speed, DeltaSeconds, 8.0f);
+	const float Size = Capsule->GetScaledCapsuleHalfHeight() / 70.0f;
+	const bool bAsleep = State == EAnimalState::Sleeping;
+
+	// What just happened: a startle, a joy, a growl, a meal (with its sound).
+	if (State != LastState)
+	{
+		switch (State)
+		{
+		case EAnimalState::Wary:
+			JumpSpeed = 260.0f * Size;
+			SpeciesCall(0.7f, 1.25f);
+			break;
+		case EAnimalState::Happy:
+		case EAnimalState::Dancing:
+			JumpSpeed = 220.0f * Size;
+			Voice(TEXT("Happy"), 0.6f, FMath::FRandRange(0.9f, 1.15f));
+			break;
+		case EAnimalState::Growling:
+		case EAnimalState::Charging:
+			Voice(TEXT("Growl"), 0.9f, bBold ? 0.8f : 1.1f);
+			break;
+		case EAnimalState::Eating:
+			Voice(TEXT("Munch"), 0.6f, FMath::FRandRange(0.9f, 1.1f));
+			break;
+		case EAnimalState::Refusing:
+			SpeciesCall(0.6f, 0.9f);
+			break;
+		default:
+			break;
+		}
+		LastState = State;
+	}
+	VoiceCooldown -= DeltaSeconds;
+	// Now and then, a little call of its own (not in its sleep).
+	ChatterTime -= DeltaSeconds;
+	if (ChatterTime <= 0.0f)
+	{
+		ChatterTime = FMath::FRandRange(18.0f, 45.0f);
+		if (!bAsleep)
+		{
+			SpeciesCall(0.35f, FMath::FRandRange(0.9f, 1.1f));
+		}
+	}
+
+	// Jumps: thrown up, pulled down, a little squash on landing.
+	if (JumpSpeed != 0.0f || JumpHeight > 0.0f)
+	{
+		JumpSpeed -= 980.0f * DeltaSeconds;
+		JumpHeight += JumpSpeed * DeltaSeconds;
+		if (JumpHeight <= 0.0f)
+		{
+			JumpHeight = 0.0f;
+			Squash = FMath::Min(1.0f, FMath::Abs(JumpSpeed) / 400.0f);
+			JumpSpeed = 0.0f;
+		}
+	}
+	Squash = FMath::Max(0.0f, Squash - DeltaSeconds * 5.0f);
+
+	// The gait: the bunny hops (one arc per stride), the others bob twice a stride.
+	const float StrideLength = (bHops ? 70.0f : 110.0f) * Size;
+	Stride = FMath::Fmod(Stride + SmoothSpeed * DeltaSeconds / StrideLength, 1000.0f);
+	const float Moving = FMath::Clamp(SmoothSpeed / 60.0f, 0.0f, 1.0f);
+	float Lift = 0.0f;
+	float Pitch = 0.0f;
+	float Roll = 0.0f;
+	if (bHops)
+	{
+		// Up and down once per stride; nose up on the way up, nose down to land.
+		Lift = FMath::Abs(FMath::Sin(Stride * PI)) * 16.0f * Size * Moving;
+		Pitch = FMath::Sin(Stride * PI * 2.0f) * 10.0f * Moving;
+	}
+	else
+	{
+		Lift = FMath::Abs(FMath::Sin(Stride * PI * 2.0f)) * 2.5f * Size * Moving;
+		Roll = FMath::Sin(Stride * PI * 2.0f) * 2.0f * Moving;
+	}
+
+	// Leaning into turns.
+	Lean = FMath::FInterpTo(Lean, FMath::Clamp(YawRate * 0.05f, -9.0f, 9.0f) * Moving, DeltaSeconds, 6.0f);
+
+	// Following the slope: the ground a little ahead and behind, a few times a second.
+	SlopeTimer -= DeltaSeconds;
+	if (SlopeTimer <= 0.0f)
+	{
+		SlopeTimer = 0.15f;
+		const FVector Forward = GetActorForwardVector() * 45.0f * Size;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(AnimalSlope), false, this);
+		if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			Params.AddIgnoredActor(Player);
+		}
+		FHitResult Front;
+		FHitResult Back;
+		const FVector Up(0.0f, 0.0f, 80.0f);
+		const FVector Down(0.0f, 0.0f, 300.0f);
+		if (GetWorld()->LineTraceSingleByObjectType(Front, Here + Forward + Up, Here + Forward - Down, FCollisionObjectQueryParams(ECC_WorldStatic), Params)
+			&& GetWorld()->LineTraceSingleByObjectType(Back, Here - Forward + Up, Here - Forward - Down, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			const float Target = FMath::RadiansToDegrees(FMath::Atan2(Front.ImpactPoint.Z - Back.ImpactPoint.Z, Forward.Size() * 2.0f));
+			SlopePitch = FMath::FInterpTo(SlopePitch, FMath::Clamp(Target, -25.0f, 25.0f), 0.15f, 8.0f);
+		}
+	}
+
+	// Watching the player: the body turns toward them (the kit has no head bone to aim).
+	float GlanceTarget = 0.0f;
+	if (State == EAnimalState::Curious || State == EAnimalState::Growling || (bTame && SmoothSpeed < 20.0f && !bAsleep))
+	{
+		if (const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			if (FVector::Dist2D(Player->GetActorLocation(), Here) < CuriousDistance)
+			{
+				GlanceTarget = FMath::Clamp(FRotator::NormalizeAxis((Player->GetActorLocation() - Here).Rotation().Yaw - GetActorRotation().Yaw), -30.0f, 30.0f);
+			}
+		}
+	}
+	Glance = FMath::FInterpTo(Glance, GlanceTarget, DeltaSeconds, 4.0f);
+
+	// Growling: a shiver of anger.
+	FVector Shake = FVector::ZeroVector;
+	if (State == EAnimalState::Growling)
+	{
+		const float Time = GetWorld()->GetTimeSeconds();
+		Shake = FVector(FMath::Sin(Time * 47.0f), FMath::Sin(Time * 53.0f), 0.0f) * 0.8f * Size;
+	}
+
+	// Breathing: slow and deep asleep, quicker after running.
+	BreathPhase = FMath::Fmod(BreathPhase + DeltaSeconds * (bAsleep ? 1.3f : 2.2f + SmoothSpeed / 200.0f), 2.0f * PI);
+	const float Breath = FMath::Sin(BreathPhase) * (bAsleep ? 0.03f : 0.012f);
+
+	const FQuat Extra = FRotator(SlopePitch + Pitch, Glance, Lean + Roll).Quaternion();
+	Mesh->SetRelativeRotation(Extra * MeshBaseRotation);
+	Mesh->SetRelativeLocation(MeshBaseLocation + FVector(0.0f, 0.0f, Lift + JumpHeight) + Shake);
+	Mesh->SetRelativeScale3D(MeshBaseScale * FVector(1.0f + Squash * 0.12f, 1.0f + Squash * 0.12f, 1.0f + Breath - Squash * 0.2f));
+}
+
+void AForestAnimal::Voice(const TCHAR* Name, float Volume, float Pitch)
+{
+	if (VoiceCooldown > 0.0f)
+	{
+		return;
+	}
+	const FString Path = FString::Printf(TEXT("/Game/WorldBuilder/Audio/SW_IWB_Animal_%s.SW_IWB_Animal_%s"), Name, Name);
+	USoundBase* Sound = LoadObject<USoundBase>(nullptr, *Path);
+	if (!Sound)
+	{
+		return;
+	}
+	USoundAttenuation* Falloff = LoadObject<USoundAttenuation>(nullptr, TEXT("/Game/WorldBuilder/Audio/ATT_Birds.ATT_Birds"));
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation(), Volume, Pitch, 0.0f, Falloff);
+	VoiceCooldown = 1.2f;
+}
+
+void AForestAnimal::SpeciesCall(float Volume, float Pitch)
+{
+	// The bigger the animal, the deeper its voice.
+	const float Size = Capsule->GetScaledCapsuleHalfHeight() / 70.0f;
+	const FString Name = DisplayName.ToString().ToLower();
+	const TCHAR* Call = Name.Contains(TEXT("deer")) ? TEXT("Bleat")
+		: Name.Contains(TEXT("boar")) ? TEXT("Grunt")
+		: Name.Contains(TEXT("fox")) ? TEXT("Yip")
+		: TEXT("Squeak");
+	Voice(Call, Volume, Pitch * FMath::Clamp(1.0f / FMath::Sqrt(FMath::Max(Size, 0.2f)), 0.7f, 1.4f));
 }

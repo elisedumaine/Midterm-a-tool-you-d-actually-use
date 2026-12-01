@@ -37,6 +37,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Forest")
 	bool IsCollected() const { return bCollected; }
 
+	/** Seconds before a gathered pickup grows back (its full time if it was only just picked). */
+	float GetRegrowLeft() const { return bVanished ? RegrowLeft : RegrowSeconds; }
+	/** Made already gathered, back in this many seconds (the endless world remembers what was picked). */
+	void StartGathered(float SecondsLeft);
+
 	/** Blueprint hook, called when the player picks this up (sound, particles...). */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Forest")
 	void OnCollected();

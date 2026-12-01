@@ -17,7 +17,6 @@ struct FORESTGAME_API FForestSetup
 {
 	int32 Season = 1;		// EForestSeason: Spring, Summer, Autumn, Winter
 	int32 Weather = 0;		// index in ForestSetup::Weathers()
-	int32 Roundness = 2;	// index in ForestSetup::Roundnesses()
 	int32 Nights = 1;		// gentle, normal, terrifying
 
 	static FForestSetup Load();

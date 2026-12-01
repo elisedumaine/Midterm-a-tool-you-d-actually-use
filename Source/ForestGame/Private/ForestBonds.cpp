@@ -382,7 +382,7 @@ void UForestBonds::UpdateHelpers(float DeltaSeconds, APawn* Player, bool bNight)
 		Manager->AddItem(Helper->Item, Helper->Amount);
 		Animal->Pet();
 		Say(ForestLanguage::Format(ForestLanguage::Pick(Helper->English, Helper->French), *BondsNameOf(Animal), Helper->Amount,
-			*ForestCrafting::ItemName(Helper->Item, Helper->Amount)), 4.0f);
+			*ForestCrafting::ItemName(Helper->Item)), 4.0f);
 	}
 }
 
@@ -493,8 +493,9 @@ void UForestBonds::Dawn(bool bSurvived)
 	const FBondsGift& Rare = BondsDawnRewards[(NightsSurvived - 1) % UE_ARRAY_COUNT(BondsDawnRewards)];
 	Manager->AddItem(TEXT("Berry"), 2);
 	Manager->AddItem(Rare.Item, Rare.Amount);
-	FString Text = FOREST_PRINTF(TEXT("Night %d survived! Dawn leaves you %d %s and 2 berries."), TEXT("Nuit %d survécue ! L'aube te laisse %d %s et 2 baies."),
-		NightsSurvived, Rare.Amount, *ForestCrafting::ItemName(Rare.Item, Rare.Amount));
+	// ItemName with a count already says "2 resin".
+	FString Text = FOREST_PRINTF(TEXT("Night %d survived! Dawn leaves you %s and 2 berries."), TEXT("Nuit %d survécue ! L'aube te laisse %s et 2 baies."),
+		NightsSurvived, *ForestCrafting::ItemName(Rare.Item, Rare.Amount));
 
 	// The residents leave a gift at the door.
 	int32 Gifts_ = 0;
@@ -516,7 +517,9 @@ void UForestBonds::Dawn(bool bSurvived)
 	}
 	if (Gifts_ > 0)
 	{
-		Text += TEXT("\n") + FOREST_PRINTF(TEXT("Your residents left %d gifts at the door."), TEXT("Tes habitants ont laissé %d cadeaux devant la porte."), Gifts_);
+		Text += TEXT("\n") + (Gifts_ == 1
+			? FString(ForestLanguage::Pick(TEXT("Your residents left a gift at the door."), TEXT("Tes habitants ont laissé un cadeau devant la porte.")))
+			: FOREST_PRINTF(TEXT("Your residents left %d gifts at the door."), TEXT("Tes habitants ont laissé %d cadeaux devant la porte."), Gifts_));
 	}
 
 	// The forest spirit: fireflies for the night, flowers where the player cared for the forest.

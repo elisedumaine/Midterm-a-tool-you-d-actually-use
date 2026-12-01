@@ -12,6 +12,8 @@ struct FForestSavedBuilding
 	UPROPERTY() FName Type;
 	UPROPERTY() FTransform Transform;
 	UPROPERTY() int32 Food = 0;
+	/** Seconds of fire left (campfire, lantern); -1 in saves made before fuel existed. */
+	UPROPERTY() float Fuel = -1.0f;
 };
 
 USTRUCT()

@@ -2,6 +2,7 @@
 
 #include "ForestPauseMenu.h"
 #include "ForestLanguage.h"
+#include "ForestBlocks.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
@@ -606,7 +607,7 @@ void AForestSky::UpdateSounds()
 {
 	if (RainSound && RainSound->IsPlaying())
 	{
-		RainSound->SetVolumeMultiplier(FMath::Max(0.001f, FMath::Pow(Mix.Rain, 0.8f) * 0.9f * ForestSettings::NatureMultiplier()));
+		RainSound->SetVolumeMultiplier(FMath::Max(0.001f, FMath::Pow(Mix.Rain, 0.8f) * 0.9f * (1.0f - 0.55f * Indoors) * ForestSettings::NatureMultiplier()));
 	}
 	if (WindSound && WindSound->IsPlaying())
 	{
@@ -666,8 +667,20 @@ void AForestSky::ApplyWeather(float DeltaSeconds, float Night)
 			Material->SetScalarParameterValue(TEXT("Opacity"), BaseOpacity * FMath::Clamp(Amount * 1.3f, 0.0f, 1.3f));
 		}
 	};
-	Fall(RainActor, RainMaterial, RainOpacity, Mix.Rain);
-	Fall(SnowActor, SnowMaterial, SnowOpacity, Mix.Snow);
+	// The rain falls in a box around the camera, roofs or not: under the player's
+	// roof it fades away (and the drumming on the roof gets softer, see UpdateSounds).
+	bool bUnderRoof = false;
+	const UForestBlocks* Blocks = UForestBlocks::Get(this);
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (Blocks && Player)
+	{
+		FVector Spot;
+		const FVector Where = Player->GetActorLocation();
+		bUnderRoof = Blocks->IsHome(Where) || Blocks->FindRoofSpot(Where, 110.0f, Spot);
+	}
+	Indoors = FMath::FInterpConstantTo(Indoors, bUnderRoof ? 1.0f : 0.0f, DeltaSeconds, 2.5f);
+	Fall(RainActor, RainMaterial, RainOpacity, Mix.Rain * (1.0f - Indoors));
+	Fall(SnowActor, SnowMaterial, SnowOpacity, Mix.Snow * (1.0f - Indoors));
 
 	if (Fog)
 	{
