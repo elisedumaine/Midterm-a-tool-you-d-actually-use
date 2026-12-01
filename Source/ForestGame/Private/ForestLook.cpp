@@ -1,7 +1,9 @@
 #include "ForestLook.h"
 
+#include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "ForestCharacterTools.h"
 #include "ForestLanguage.h"
 #include "ForestShop.h"
 #include "GameFramework/Character.h"
@@ -11,6 +13,8 @@
 namespace
 {
 	const TCHAR* LookFolder = TEXT("/Game/LowPolyStudio/CharacterParts");
+	// The silhouettes (lowpoly_character_v2.py): one skeleton per body shape.
+	const TCHAR* LookFolderV2 = TEXT("/Game/LowPolyStudio/CharacterV2");
 
 	struct FLookChoice
 	{
@@ -66,7 +70,12 @@ namespace
 		{TEXT("Brown"), TEXT("Marron"), FLinearColor(0.25f, 0.13f, 0.06f)},
 	};
 
-	const FLookChoice LookBodies[] = {{TEXT("Average"), TEXT("Moyen")}, {TEXT("Slim"), TEXT("Mince")}, {TEXT("Sturdy"), TEXT("Costaud")}};
+	// The silhouettes, in the order of lowpoly_silhouettes.SILHOUETTES.
+	const FLookChoice LookBodies[] = {
+		{TEXT("Average"), TEXT("Moyen")}, {TEXT("Tall and slim"), TEXT("Grand et mince")}, {TEXT("Sturdy"), TEXT("Costaud")},
+		{TEXT("Grandma"), TEXT("Grand-mère")}, {TEXT("Child"), TEXT("Enfant")}, {TEXT("Chibi"), TEXT("Chibi")},
+		{TEXT("Tiny chibi"), TEXT("Hyper chibi")},
+	};
 	const FLookChoice LookHeads[] = {{TEXT("Normal"), TEXT("Normale")}, {TEXT("Big"), TEXT("Grosse")}, {TEXT("Chibi"), TEXT("Chibi")}};
 	const FLookChoice LookHairs[] = {
 		{TEXT("Short"), TEXT("Courts")}, {TEXT("Bob"), TEXT("Carré")}, {TEXT("Long"), TEXT("Longs")}, {TEXT("Ponytail"), TEXT("Queue de cheval")},
@@ -106,9 +115,9 @@ namespace
 		return Count > 0 ? ((Value % Count) + Count) % Count : 0;
 	}
 
-	USkeletalMesh* LookPiece(const FString& Name)
+	USkeletalMesh* LookPiece(const FString& Name, const TCHAR* Folder = LookFolder)
 	{
-		const FString Path = FString::Printf(TEXT("%s/%s.%s"), LookFolder, *Name, *Name);
+		const FString Path = FString::Printf(TEXT("%s/%s.%s"), Folder, *Name, *Name);
 		return LoadObject<USkeletalMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 
@@ -218,16 +227,41 @@ void FForestLook::Apply(ACharacter* Player) const
 	}
 	const int32 Build = Get(EForestLookPart::Body);
 	const int32 Head = Get(EForestLookPart::Head);
-	USkeletalMesh* BodyMesh = LookPiece(FString::Printf(TEXT("SKM_LPC_Body_b%d_h%d"), Build, Head));
+	// The silhouettes first (SKM_LPC2_*_s<silhouette>); the first pieces (SKM_LPC_*_b<body>_h<head>) if they were never baked.
+	USkeletalMesh* BodyMesh = LookPiece(FString::Printf(TEXT("SKM_LPC2_Body_s%d"), Build), LookFolderV2);
+	const bool bV2 = BodyMesh != nullptr;
 	if (!BodyMesh)
 	{
-		// The pieces were never baked (lowpoly_character_parts.bake_all): keep the Blueprint's character.
+		BodyMesh = LookPiece(FString::Printf(TEXT("SKM_LPC_Body_b%d_h%d"), FMath::Min(Build, 2), Head));
+	}
+	if (!BodyMesh)
+	{
+		// The pieces were never baked (lowpoly_character_v2.bake_all): keep the Blueprint's character.
 		return;
+	}
+	// Quinn's animations must keep each silhouette's own bone lengths.
+	if (USkeleton* Skeleton = BodyMesh->GetSkeleton())
+	{
+		if (!UForestCharacterTools::UsesMeshProportions(Skeleton))
+		{
+			UForestCharacterTools::UseMeshProportions(Skeleton);
+		}
 	}
 	if (Body->GetSkeletalMeshAsset() != BodyMesh)
 	{
 		Body->SetSkeletalMeshAsset(BodyMesh);
 	}
+	auto PieceName = [bV2, Build, Head](const TCHAR* Kind, int32 Index, bool bHeadSized)
+	{
+		if (bV2)
+		{
+			return FString::Printf(TEXT("SKM_LPC2_%s_%d_s%d"), Kind, Index, Build);
+		}
+		const int32 OldBuild = FMath::Min(Build, 2);
+		return bHeadSized ? FString::Printf(TEXT("SKM_LPC_%s_%d_b%d_h%d"), Kind, Index, OldBuild, Head)
+			: FString::Printf(TEXT("SKM_LPC_%s_%d_b%d"), Kind, Index, OldBuild);
+	};
+	const TCHAR* Folder = bV2 ? LookFolderV2 : LookFolder;
 
 	const FLinearColor Skin = LookSkins[LookWrap(Get(EForestLookPart::Skin), UE_ARRAY_COUNT(LookSkins))].Color;
 	const FLinearColor HairColor = LookHairColors[LookWrap(Get(EForestLookPart::HairColor), UE_ARRAY_COUNT(LookHairColors))].Color;
@@ -244,16 +278,16 @@ void FForestLook::Apply(ACharacter* Player) const
 	const int32 Face = Get(EForestLookPart::Face);
 	const FSlotChoice Slots[] = {
 		// "Bald" and "Nothing" are no piece at all.
-		{TEXT("LookHair"), Hair < 8 ? FString::Printf(TEXT("SKM_LPC_Hair_%d_b%d_h%d"), Hair, Build, Head) : FString(), HairColor},
-		{TEXT("LookFace"), Face > 0 ? FString::Printf(TEXT("SKM_LPC_Face_%d_b%d_h%d"), Face, Build, Head) : FString(), HairColor},
-		{TEXT("LookTop"), FString::Printf(TEXT("SKM_LPC_Top_%d_b%d"), Get(EForestLookPart::Top), Build), Cloth(EForestLookPart::TopColor)},
-		{TEXT("LookBottom"), FString::Printf(TEXT("SKM_LPC_Bottom_%d_b%d"), Get(EForestLookPart::Bottom), Build), Cloth(EForestLookPart::BottomColor)},
-		{TEXT("LookShoes"), FString::Printf(TEXT("SKM_LPC_Shoes_%d_b%d"), Get(EForestLookPart::Shoes), Build), Cloth(EForestLookPart::ShoeColor)},
+		{TEXT("LookHair"), Hair < 8 ? PieceName(TEXT("Hair"), Hair, true) : FString(), HairColor},
+		{TEXT("LookFace"), Face > 0 ? PieceName(TEXT("Face"), Face, true) : FString(), HairColor},
+		{TEXT("LookTop"), PieceName(TEXT("Top"), Get(EForestLookPart::Top), false), Cloth(EForestLookPart::TopColor)},
+		{TEXT("LookBottom"), PieceName(TEXT("Bottom"), Get(EForestLookPart::Bottom), false), Cloth(EForestLookPart::BottomColor)},
+		{TEXT("LookShoes"), PieceName(TEXT("Shoes"), Get(EForestLookPart::Shoes), false), Cloth(EForestLookPart::ShoeColor)},
 	};
 	for (const FSlotChoice& Choice : Slots)
 	{
 		USkeletalMeshComponent* Slot = LookSlot(Player, Body, Choice.Slot);
-		USkeletalMesh* Piece = Choice.Piece.IsEmpty() ? nullptr : LookPiece(Choice.Piece);
+		USkeletalMesh* Piece = Choice.Piece.IsEmpty() ? nullptr : LookPiece(Choice.Piece, Folder);
 		if (Slot->GetSkeletalMeshAsset() != Piece)
 		{
 			Slot->SetSkeletalMeshAsset(Piece);
@@ -268,7 +302,7 @@ void FForestLook::Apply(ACharacter* Player) const
 	{
 		const FForestAccessory* Worn = FForestAccessory::Find(bHat ? Wardrobe.Hat : Wardrobe.Extra);
 		USkeletalMeshComponent* Slot = LookSlot(Player, Body, bHat ? TEXT("LookHat") : TEXT("LookExtra"));
-		USkeletalMesh* Piece = Worn ? LookPiece(FString::Printf(TEXT("SKM_LPC_%s_%d_b%d_h%d"), bHat ? TEXT("Hat") : TEXT("Extra"), Worn->Index, Build, Head)) : nullptr;
+		USkeletalMesh* Piece = Worn ? LookPiece(PieceName(bHat ? TEXT("Hat") : TEXT("Extra"), Worn->Index, true), Folder) : nullptr;
 		if (Slot->GetSkeletalMeshAsset() != Piece)
 		{
 			Slot->SetSkeletalMeshAsset(Piece);

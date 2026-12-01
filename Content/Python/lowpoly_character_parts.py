@@ -177,8 +177,12 @@ def tint_material():
     tint = node(unreal.MaterialExpressionVectorParameter, -1000, 400, parameter_name="Tint",
                 default_value=unreal.LinearColor(0.86, 0.42, 0.18, 1.0))
     # Alpha 0.5 -> floor 0 (skin), 1 -> floor 1 (tint); ceil says whether to paint at all.
+    # Interpolated alpha arrives as 0.9999 or 0.5001: nudged by a quarter first, or the
+    # clothes flicker to skin in stripes.
+    up = node(unreal.MaterialExpressionAdd, -880, 360, const_b=0.25)
+    lib.connect_material_expressions(colors, "A", up, "A")
     which = node(unreal.MaterialExpressionFloor, -760, 300)
-    lib.connect_material_expressions(colors, "A", which, "")
+    lib.connect_material_expressions(up, "", which, "")
     paint = node(unreal.MaterialExpressionLinearInterpolate, -600, 300)
     lib.connect_material_expressions(skin, "", paint, "A")
     lib.connect_material_expressions(tint, "", paint, "B")
@@ -186,8 +190,10 @@ def tint_material():
     shaded = node(unreal.MaterialExpressionMultiply, -440, 200)
     lib.connect_material_expressions(colors, "", shaded, "A")
     lib.connect_material_expressions(paint, "", shaded, "B")
+    down = node(unreal.MaterialExpressionAdd, -560, 120, const_b=-0.25)
+    lib.connect_material_expressions(colors, "A", down, "A")
     painted = node(unreal.MaterialExpressionCeil, -440, 60)
-    lib.connect_material_expressions(colors, "A", painted, "")
+    lib.connect_material_expressions(down, "", painted, "")
     result = node(unreal.MaterialExpressionLinearInterpolate, -260, 0)
     lib.connect_material_expressions(colors, "", result, "A")
     lib.connect_material_expressions(shaded, "", result, "B")

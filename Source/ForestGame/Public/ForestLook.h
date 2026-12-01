@@ -23,12 +23,17 @@ enum class EForestLookPart : uint8
 };
 
 /**
- * The player's look: a body, a head, a skin colour, a haircut, a beard and
- * clothes, each with its colour.  Remembered between sessions
- * (GameUserSettings.ini, [ForestGame] Look=...).
+ * The player's look: a silhouette (average, tall and slim, sturdy, grandma,
+ * child, chibi, tiny chibi), a skin colour, a haircut, a beard and clothes,
+ * each with its colour.  Remembered between sessions (GameUserSettings.ini,
+ * [ForestGame] Look=...).  Head is kept for the old saves; with the
+ * silhouettes the head comes with the body.
  *
  * The pieces are Skeletal Meshes baked from the Houdini character generator
- * by Content/Python/lowpoly_character_parts.py (/Game/LowPolyStudio/CharacterParts):
+ * by Content/Python/lowpoly_character_v2.py (/Game/LowPolyStudio/CharacterV2;
+ * before the silhouettes: lowpoly_character_parts.py, CharacterParts).  Each
+ * silhouette has its own bone places; UForestCharacterTools makes Quinn's
+ * animations keep them.  The pieces of the body:
  * the body is the player's own mesh, the other pieces follow its animation
  * (leader pose).  Their colours are painted at run time by
  * M_LPS_CharacterTint (Skin and Tint parameters).

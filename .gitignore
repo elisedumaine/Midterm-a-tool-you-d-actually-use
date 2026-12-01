@@ -21,3 +21,6 @@ __pycache__/
 Thumbs.db
 Desktop.ini
 ShaderWorkingDir/
+
+# Local test scripts and screenshots
+Temp/
