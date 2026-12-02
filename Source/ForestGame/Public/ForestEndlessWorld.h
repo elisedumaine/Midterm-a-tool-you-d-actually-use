@@ -33,6 +33,8 @@ enum class EForestPlace : uint8
 	AncientTree,	// a giant tree ringed with mushrooms
 	OldCamp,		// a fire ring, logs to sit on, a lantern
 	Cairn,			// a pile of flat stones on the heights
+	Cottage,		// an abandoned house, its roof fallen in, its yard overgrown
+	Hamlet,			// three abandoned houses around an old fountain
 	None
 };
 
@@ -110,7 +112,8 @@ public:
 	/** Rivers, paths and heights around the player in the log; GoTo 1: to the nearest river's bank. */
 	void Survey(int32 GoTo);
 	/** Moves the player near the closest special place not found yet (tests, presentation). */
-	void GoToNearestPlace();
+	/** Only = None: any kind of place; else the nearest of that kind (a hamlet counts as a house). */
+	void GoToNearestPlace(EForestPlace Only = EForestPlace::None);
 
 	/** The world's seed (the same seed always makes the same world). */
 	UPROPERTY(EditAnywhere, Category = "Endless World")
@@ -124,7 +127,7 @@ public:
 	float WaterLevel = 0.0f;
 
 	static constexpr float ChunkSize = 6400.0f;
-	static constexpr int32 Cells = 16;
+	static constexpr int32 Cells = 32;
 
 protected:
 	virtual void BeginPlay() override;
@@ -176,7 +179,15 @@ private:
 		int32 Growth = 0;
 		/** Its own noise, so each species and colour has its own patches. */
 		int32 Salt = 0;
+		/** A zone's own plant (ForestZones::EZone), -1 for the regions' plants. */
+		int32 Zone = -1;
+		/** A zone's plant: how many per square where its zone is all there is. */
+		float PerSquare = 0.0f;
 	};
+
+	/** The old hedges and low stone walls along the borders of the fields (indices in Kinds). */
+	int32 HedgeKind = INDEX_NONE;
+	int32 WallStoneKind = INDEX_NONE;
 
 	/** 0..1: how much a kind of growth wants this spot (woods of every size, glades, rock heaps, flower patches). */
 	float GatherAt(const FPlantKind& Kind, float X, float Y) const;
@@ -186,8 +197,14 @@ private:
 	float DryHeight(float X, float Y, float* OutRiver = nullptr) const;
 	/** The hills, swells and knolls (before the valleys, lakes and rivers): warped noise at every scale. */
 	float Relief(float X, float Y) const;
-	/** 0..1, 1 in the middle of a river. */
+	/** The small ups and downs of the ground (hummocks, little dips and hollows), a metre or less: never under rivers or on paths. */
+	float Micro(float X, float Y, float River) const;
+	/** 0..1, 1 in the middle of a river (big rivers and little streams). */
 	float RiverAt(float X, float Y) const;
+	/** 0..1, 1 on the line of a little stream (its small valley is wider than the water). */
+	float StreamLine(float X, float Y) const;
+	/** 0..1, 1 on the line of a brook, the smallest water (a step across). */
+	float BrookLine(float X, float Y) const;
 	/** 0..1, 1 in the middle of a footpath. */
 	float PathAt(float X, float Y) const;
 	/** The water's surface there (a lake, a river), or very low where there is none. */
@@ -222,6 +239,12 @@ private:
 	/** A prop of a special place, its bottom on the ground at a spot (Paint: one colour for all its slots). */
 	UStaticMeshComponent* AddProp(FChunk& Chunk, const TCHAR* Path, const FVector& Spot, float Yaw, float Scale, const FLinearColor* Paint = nullptr, float SinkCm = 8.0f);
 	void AddLight(FChunk& Chunk, const FVector& Where);
+	/** A piece of the house kit (1 m to a cell, scaled to 3 m), its pivot at Where: no collision of its own. */
+	UStaticMeshComponent* AddKitPiece(FChunk& Chunk, const TCHAR* Name, const FTransform& Where);
+	/** An invisible wall to bump into, in the frame of Where. */
+	void AddBlocker(FChunk& Chunk, const FTransform& Where, const FVector& Center, const FVector& Extent);
+	/** An abandoned house of Length cells along Yaw: broken walls, a roof half fallen in, its yard gone wild. */
+	void AddCottage(FChunk& Chunk, const FVector& Center, float Yaw, int32 Length, FRandomStream& Random);
 	void VisitPlaces();
 	void CheckCamp();
 

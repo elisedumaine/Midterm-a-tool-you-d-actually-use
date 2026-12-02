@@ -1,5 +1,6 @@
 #include "ForestHouse.h"
 
+#include "ForestStyle.h"
 #include "ForestEndlessWorld.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -126,7 +127,6 @@ namespace
 	const FLinearColor Dim(0.62f, 0.62f, 0.58f, 1.0f);
 	const FLinearColor Gold(0.98f, 0.80f, 0.42f, 1.0f);
 	const FLinearColor Warn(1.0f, 0.55f, 0.45f, 1.0f);
-	const FLinearColor Shade(0.02f, 0.03f, 0.02f, 0.6f);
 
 	/** The piece bar at the bottom, while the house mode is on. */
 	class SForestHouseOverlay : public SCompoundWidget
@@ -150,11 +150,9 @@ namespace
 						.WidthOverride(112.0f)
 						[
 							SNew(SBorder)
-							.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-							.BorderBackgroundColor_Lambda([Weak, Kind]()
+							.BorderImage_Lambda([Weak, Kind]()
 							{
-								const bool bChosen = Weak.IsValid() && Weak->GetSelected() == Kind;
-								return FSlateColor(bChosen ? FLinearColor(0.55f, 0.40f, 0.12f, 0.85f) : Shade);
+								return Weak.IsValid() && Weak->GetSelected() == Kind ? ForestStyle::CardSelected() : ForestStyle::Panel();
 							})
 							.Padding(FMargin(7.0f, 6.0f))
 							[
@@ -195,16 +193,31 @@ namespace
 					.HAlign(HAlign_Center)
 					.Padding(0.0f, 0.0f, 0.0f, 4.0f)
 					[
-						SNew(STextBlock)
-						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
-						.ColorAndOpacity(Gold)
-						.ShadowOffset(FVector2D(0.0f, 1.5f))
-						.Text_Lambda([]()
-						{
-							return FText::FromString(ForestLanguage::Pick(
-								TEXT("HOUSE   Left click: place   Right click: take back   R: turn   Wheel / 1-9: choose   [M] Done"),
-								TEXT("MAISON   Clic gauche : poser   Clic droit : reprendre   R : tourner   Molette / 1-9 : choisir   [M] Fini")));
-						})
+						SNew(SBorder)
+						.BorderImage(ForestStyle::Badge())
+						.Padding(FMargin(16.0f, 6.0f))
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(0.0f, 0.0f, 16.0f, 0.0f))
+							[
+								SNew(STextBlock)
+								.Font(ForestStyle::TitleFont(13))
+								.ColorAndOpacity(Gold)
+								.Text_Lambda([]() { return FText::FromString(ForestLanguage::Pick(TEXT("HOUSE"), TEXT("MAISON"))); })
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[
+								ForestStyle::Hints([]()
+								{
+									return TArray<FString>{
+										ForestLanguage::Pick(TEXT("Left click"), TEXT("Clic gauche")), ForestLanguage::Pick(TEXT("Place"), TEXT("Poser")),
+										ForestLanguage::Pick(TEXT("Right click"), TEXT("Clic droit")), ForestLanguage::Pick(TEXT("Take back"), TEXT("Reprendre")),
+										TEXT("R"), ForestLanguage::Pick(TEXT("Turn"), TEXT("Tourner")),
+										ForestLanguage::Pick(TEXT("Wheel|1-9"), TEXT("Molette|1-9")), ForestLanguage::Pick(TEXT("Choose"), TEXT("Choisir")),
+										TEXT("M"), ForestLanguage::Pick(TEXT("Done"), TEXT("Fini"))};
+								})
+							]
+						]
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()

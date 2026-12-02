@@ -2,6 +2,7 @@
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "ForestStyle.h"
 #include "ForestGameInstance.h"
 #include "ForestLanguage.h"
 #include "ForestNight.h"
@@ -236,7 +237,7 @@ TSharedRef<SWidget> UForestCreator::Button(TFunction<FString()> Label, TFunction
 	FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", bMain ? 22 : 17);
 	Font.LetterSpacing = bMain ? 260 : 120;
 	return SNew(SButton)
-		.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+		.ButtonStyle(&ForestStyle::Button())
 		.ContentPadding(bMain ? FMargin(48.0f, 13.0f) : FMargin(26.0f, 11.0f))
 		.ButtonColorAndOpacity_Lambda([Self, bMain]()
 		{
@@ -263,7 +264,7 @@ TSharedRef<SWidget> UForestCreator::Row(int32 Index, TFunction<FString()> Label,
 	auto Arrow = [Self, Delay, Fade](TFunction<void(int32)> Step, const TCHAR* Glyph, int32 Direction) -> TSharedRef<SWidget>
 	{
 		return SNew(SButton)
-			.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+			.ButtonStyle(&ForestStyle::Button())
 			.ContentPadding(FMargin(14.0f, 4.0f))
 			.ButtonColorAndOpacity_Lambda([Self, Delay]() { return FLinearColor(0.95f, 0.78f, 0.45f, 0.22f * (Self.IsValid() ? Self->Appear(Delay) : 0.0f)); })
 			.OnClicked_Lambda([Step, Direction]() { Step(Direction); return FReply::Handled(); })

@@ -377,23 +377,7 @@ void UForestHearth::UpdateBuffs(float DeltaSeconds, APawn* Player)
 	SatedTime = FMath::Max(0.0f, SatedTime - DeltaSeconds);
 	SwiftTime = FMath::Max(0.0f, SwiftTime - DeltaSeconds);
 
-	// Light feet: the walking speed goes up while the jam lasts, and back down after.
-	const ACharacter* Character = Cast<ACharacter>(Player);
-	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	if (!Movement)
-	{
-		return;
-	}
-	if (SwiftTime > 0.0f && NormalWalkSpeed <= 0.0f)
-	{
-		NormalWalkSpeed = Movement->MaxWalkSpeed;
-		Movement->MaxWalkSpeed = NormalWalkSpeed * 1.35f;
-	}
-	else if (SwiftTime <= 0.0f && NormalWalkSpeed > 0.0f)
-	{
-		Movement->MaxWalkSpeed = NormalWalkSpeed;
-		NormalWalkSpeed = 0.0f;
-	}
+	// Light feet: UForestGait reads HasLightFeet and sets the speed.
 }
 
 FString UForestHearth::BuffLine() const

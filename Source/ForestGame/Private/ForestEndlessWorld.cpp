@@ -1,5 +1,9 @@
 #include "ForestEndlessWorld.h"
 
+#include "ForestEndlessRelief.h"
+#include "ForestEndlessZones.h"
+
+#include "Components/BoxComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -35,9 +39,12 @@ namespace
 	const TCHAR* Kit = TEXT("/Game/LowPolyStudio/Meshes/");
 	const TCHAR* Town = TEXT("/Game/WorldBuilder/Imported/FantasyTown/");
 
-	// Special places: at most one in each site of 4 x 4 squares (256 m).
-	constexpr float SiteSize = 4 * 6400.0f;
-	constexpr float PlaceChance = 0.6f;
+	const TCHAR* HouseKit = TEXT("/Game/WorldBuilder/Imported/FantasyTown/House/");
+	const TCHAR* HouseKitMaterialPath = TEXT("/Game/WorldBuilder/Materials/M_IWB_HouseKit.M_IWB_HouseKit");
+
+	// Special places: at most one in each site of 3 x 3 squares (192 m).
+	constexpr float SiteSize = 3 * 6400.0f;
+	constexpr float PlaceChance = 0.75f;
 	/** A pickup that will never grow back. */
 	constexpr double Forever = 1.0e12;
 
@@ -100,6 +107,17 @@ namespace
 			}
 		}));
 
+	FAutoConsoleCommandWithWorld GGoToHouseCommand(
+		TEXT("Forest.GoToHouse"),
+		TEXT("Moves the player near the closest abandoned house or hamlet of the endless world not found yet."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (AForestEndlessWorld* Endless = AForestEndlessWorld::Get(World))
+			{
+				Endless->GoToNearestPlace(EForestPlace::Cottage);
+			}
+		}));
+
 	FAutoConsoleCommandWithWorld GSurveyCommand(
 		TEXT("Forest.Survey"),
 		TEXT("Endless world: rivers, paths and heights within 1 km of the player, in the log."),
@@ -134,8 +152,9 @@ namespace
 				return;
 			}
 			const FVector P = Player->GetActorLocation();
-			UE_LOG(LogForestGame, Display, TEXT("Endless world: x %.0f m, y %.0f m, ground %.1f m, %s"), P.X / 100.0f, P.Y / 100.0f,
-				Endless->HeightAt(P.X, P.Y) / 100.0f, *AForestEndlessWorld::RegionName(Endless->RegionAt(P.X, P.Y)));
+			UE_LOG(LogForestGame, Display, TEXT("Endless world: x %.0f m, y %.0f m, ground %.1f m, %s, %s"), P.X / 100.0f, P.Y / 100.0f,
+				Endless->HeightAt(P.X, P.Y) / 100.0f, *AForestEndlessWorld::RegionName(Endless->RegionAt(P.X, P.Y)),
+				*ForestZones::ZoneName(ForestZones::MixAt(P.X, P.Y, Endless->Seed).Main));
 		}));
 }
 
@@ -220,13 +239,51 @@ float AForestEndlessWorld::Relief(float X, float Y) const
 	return Height;
 }
 
+float AForestEndlessWorld::Micro(float X, float Y, float River) const
+{
+	// Some ground is bumpy (old roots, fallen trunks under the moss), some is smooth: in patches.
+	const float Rough = FMath::Lerp(0.5f, 1.0f, Smooth(-0.3f, 0.35f, Noise(X, Y, 9000.0f, 60)));
+	// Little mounds and dips a few metres across, bent a little so they never line up.
+	const float WX = X + 600.0f * Noise(X, Y, 2500.0f, 61);
+	const float WY = Y + 600.0f * Noise(X, Y, 2500.0f, 62);
+	float Height = Fbm(WX, WY, 2200.0f, 2, 63) * 260.0f;
+	// Hummocks: soft round tufts (billowy noise), half a metre at most.
+	Height += (FMath::Abs(Noise(WX, WY, 1100.0f, 64)) - 0.25f) * 130.0f;
+	// Shallow hollows here and there, where water would gather after rain.
+	Height -= Smooth(0.15f, 0.5f, Noise(X, Y, 3500.0f, 65)) * 170.0f;
+	// Knolls, hollows, small banks and buried ridges, in lively patches (ForestEndlessRelief).
+	const float Small = ForestRelief::Small(X, Y, Seed);
+	// Trodden paths and river beds stay smooth.
+	const float Calm = (1.0f - 0.8f * PathAt(X, Y)) * (1.0f - Smooth(0.0f, 0.3f, River));
+	// The marshes' pools are dug into the ground (their water lies 25 cm below the ground around).
+	return (Height * Rough + Small) * Calm - ForestZones::MarshWater(X, Y, Seed);
+}
+
 float AForestEndlessWorld::RiverAt(float X, float Y) const
 {
 	// Rivers run down the middle of the winding valleys, in some parts of the world, never at the start.
 	const float Line = 1.0f - FMath::Abs(Fbm(X, Y, 45000.0f, 3, 13));
-	const float Wet = Smooth(-0.4f, -0.1f, Noise(X, Y, 150000.0f, 14));
+	const float Wet = Smooth(-0.6f, -0.3f, Noise(X, Y, 150000.0f, 14));
 	const float FromStart = FMath::Sqrt(X * X + Y * Y);
-	return Smooth(0.93f, 0.975f, Line) * Wet * Smooth(1500.0f, 3500.0f, FromStart);
+	const float River = Smooth(0.93f, 0.975f, Line) * Wet;
+	// Little streams, a few metres wide and shallow, wind between them almost everywhere.
+	const float Stream = 0.65f * Smooth(0.975f, 0.99f, StreamLine(X, Y));
+	// Brooks, the smallest: a stride wide, ankle deep.
+	const float Brook = 0.5f * Smooth(0.988f, 0.996f, BrookLine(X, Y));
+	return FMath::Max(River, FMath::Max(Stream, Brook)) * Smooth(1500.0f, 3500.0f, FromStart);
+}
+
+float AForestEndlessWorld::BrookLine(float X, float Y) const
+{
+	const float Line = 1.0f - FMath::Abs(Fbm(X, Y, 8000.0f, 2, 17));
+	return Line * Smooth(-0.5f, -0.2f, Noise(X, Y, 60000.0f, 18));
+}
+
+float AForestEndlessWorld::StreamLine(float X, float Y) const
+{
+	const float Line = 1.0f - FMath::Abs(Fbm(X, Y, 16000.0f, 2, 15));
+	// Some country is dry: no streams there.
+	return Line * Smooth(-0.55f, -0.25f, Noise(X, Y, 90000.0f, 16));
 }
 
 float AForestEndlessWorld::PathAt(float X, float Y) const
@@ -243,8 +300,14 @@ float AForestEndlessWorld::DryHeight(float X, float Y, float* OutRiver) const
 	// The first steps of the journey are a little gentler.
 	const float FromStart = FMath::Sqrt(X * X + Y * Y);
 	const float Quiet = FMath::Lerp(0.5f, 1.0f, Smooth(300.0f, 1500.0f, FromStart));
-	float Height = 250.0f + Land * 2500.0f + Relief(X, Y) * (1.0f - 0.6f * Valley) * Quiet;
+	// The big volumes are lower now (BigVolumes), but around the same average height (their ridges and
+	// ranges stood about 14 m above it on average): the land stays out of the lakes.
+	const float BigRelief = Relief(X, Y) * ForestRelief::BigVolumes + (1.0f - ForestRelief::BigVolumes) * 1400.0f;
+	float Height = 250.0f + Land * 2500.0f + BigRelief * (1.0f - 0.6f * Valley) * Quiet;
 	Height -= Valley * 700.0f;
+	// Each stream has worn a small, soft valley of its own.
+	Height -= Smooth(0.93f, 0.99f, StreamLine(X, Y)) * 220.0f;
+	Height -= Smooth(0.97f, 0.996f, BrookLine(X, Y)) * 90.0f;
 	// The lowest land holds lakes.
 	Height -= Smooth(-0.25f, -0.55f, Land) * 1400.0f;
 	if (OutRiver)
@@ -258,7 +321,7 @@ float AForestEndlessWorld::RawHeight(float X, float Y) const
 {
 	float River = 0.0f;
 	const float Dry = DryHeight(X, Y, &River);
-	return Dry - River * 280.0f;
+	return Dry - River * 280.0f + Micro(X, Y, River);
 }
 
 float AForestEndlessWorld::WaterAt(float X, float Y) const
@@ -267,6 +330,12 @@ float AForestEndlessWorld::WaterAt(float X, float Y) const
 	if (RiverAt(X, Y) > 0.01f)
 	{
 		Water = FMath::Max(Water, DryHeight(X, Y) - 110.0f);
+	}
+	// A marsh pool: 25 cm under the ground it was dug from.
+	const float Marsh = ForestZones::MarshWater(X, Y, Seed);
+	if (Marsh > 25.0f)
+	{
+		Water = FMath::Max(Water, RawHeight(X, Y) + Marsh - 25.0f);
 	}
 	return Water;
 }
@@ -344,6 +413,8 @@ FLinearColor AForestEndlessWorld::GroundColor(float X, float Y, float Height, fl
 	const float Patch = Noise(X, Y, 3200.0f, 30) + 0.5f * Noise(X, Y, 900.0f, 31);
 	Color = FMath::Lerp(Color, Color * FLinearColor(1.25f, 1.12f, 0.7f), Smooth(0.05f, 0.4f, Patch));
 	Color = FMath::Lerp(Color, Color * FLinearColor(0.75f, 0.88f, 0.8f), Smooth(-0.05f, -0.4f, Patch));
+	// The little hollows (see Micro) keep the rain: a darker, greener floor.
+	Color = FMath::Lerp(Color, Color * FLinearColor(0.78f, 0.9f, 0.76f), 0.8f * Smooth(0.2f, 0.5f, Noise(X, Y, 3500.0f, 65)));
 	// Slopes turn to warm earth, then the steepest sides to bare rock; the tops are white, the lake beds dark sand.
 	Color = FMath::Lerp(Color, FLinearColor(0.38f, 0.29f, 0.17f), 0.55f * Smooth(0.3f, 0.5f, Slope));
 	Color = FMath::Lerp(Color, FLinearColor(0.45f, 0.4f, 0.33f), Smooth(0.5f, 0.8f, Slope));
@@ -356,6 +427,17 @@ FLinearColor AForestEndlessWorld::GroundColor(float X, float Y, float Height, fl
 	if (Height < WaterLevel)
 	{
 		Color = FMath::Lerp(Color, FLinearColor(0.36f, 0.32f, 0.22f), 0.7f);
+	}
+	// The zones' own floors: gold wheat, dark moss, olive marsh, bright glades.
+	const ForestZones::FMix Zones = ForestZones::MixAt(X, Y, Seed);
+	FLinearColor Tint = FLinearColor::Black;
+	for (int32 Index = 0; Index < (int32)ForestZones::EZone::Count; ++Index)
+	{
+		Tint += ForestZones::GroundTint((ForestZones::EZone)Index) * Zones.Weights[Index];
+	}
+	if (Height > WaterLevel && Height < 10500.0f)
+	{
+		Color = Color * FMath::Lerp(FLinearColor::White, Tint, 1.0f - Smooth(0.4f, 0.8f, Slope));
 	}
 	// Each facet a little lighter or darker: the low-poly sparkle.
 	const float Jitter = 0.93f + 0.14f * (Hash(FMath::FloorToInt(X), FMath::FloorToInt(Y), Seed) & 1023) / 1023.0f;
@@ -583,6 +665,28 @@ void AForestEndlessWorld::LoadKinds()
 	}
 	// The footpaths' flat stones (laid along the paths, not scattered).
 	KenneyKind(TEXT("stone_smallFlatB"), 1.0f, 1.0f, false, {0, 0, 0, 0, 0, 0}, FLinearColor::White, 2.0f);
+	// What grows only in a zone (wheat, reeds, ferns...): counted per square, kept where its zone is.
+	for (int32 Zone = 0; Zone < (int32)ForestZones::EZone::Count; ++Zone)
+	{
+		for (const ForestZones::FZonePlant& Plant : ForestZones::Plants((ForestZones::EZone)Zone))
+		{
+			const int32 Before = Kinds.Num();
+			KenneyKind(Plant.Mesh, Plant.MinScale, Plant.MaxScale, false, {0, 0, 0, 0, 0, 0}, Plant.Tint, 2.0f);
+			if (Kinds.Num() > Before)
+			{
+				Kinds.Last().Zone = Zone;
+				Kinds.Last().PerSquare = Plant.PerSquare;
+				Kinds.Last().bCollides = !Kinds.Last().bLow && Plant.MaxScale > 2.0f && FString(Plant.Mesh).StartsWith(TEXT("tree"));
+			}
+		}
+	}
+	// The old field boundaries: hedges, and low walls of flat stones (laid along WallAt, not scattered).
+	const int32 BeforeHedge = Kinds.Num();
+	KenneyKind(TEXT("plant_bushLarge"), 1.0f, 1.0f, false, {0, 0, 0, 0, 0, 0}, FLinearColor(0.14f, 0.3f, 0.1f), 6.0f);
+	HedgeKind = Kinds.Num() > BeforeHedge ? BeforeHedge : INDEX_NONE;
+	const int32 BeforeWall = Kinds.Num();
+	KenneyKind(TEXT("rock_smallFlatC"), 1.0f, 1.0f, false, {0, 0, 0, 0, 0, 0}, FLinearColor::White, 4.0f);
+	WallStoneKind = Kinds.Num() > BeforeWall ? BeforeWall : INDEX_NONE;
 	UE_LOG(LogForestGame, Log, TEXT("Endless world: %d kinds of plants and rocks."), Kinds.Num());
 }
 
@@ -606,6 +710,8 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 	TArray<float> Heights;
 	TArray<float> Rivers;
 	TArray<float> RiverSurface;
+	TArray<float> Marshes;
+	Marshes.SetNumUninitialized((Cells + 1) * (Cells + 1));
 	Heights.SetNumUninitialized((Cells + 1) * (Cells + 1));
 	Rivers.SetNumUninitialized((Cells + 1) * (Cells + 1));
 	RiverSurface.SetNumUninitialized((Cells + 1) * (Cells + 1));
@@ -616,11 +722,13 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 		{
 			float River = 0.0f;
 			const float Dry = DryHeight(Origin.X + I * Step, Origin.Y + J * Step, &River);
-			const float H = Dry - River * 280.0f;
+			const float H = Dry - River * 280.0f + Micro(Origin.X + I * Step, Origin.Y + J * Step, River);
 			const int32 Index = J * (Cells + 1) + I;
 			Heights[Index] = H;
 			Rivers[Index] = River;
-			RiverSurface[Index] = Dry - 110.0f;
+			// One sheet of water for rivers and marsh pools: the higher of the two surfaces.
+			Marshes[Index] = ForestZones::MarshWater(Origin.X + I * Step, Origin.Y + J * Step, Seed);
+			RiverSurface[Index] = FMath::Max(Dry - 110.0f, H + Marshes[Index] - 25.0f);
 			Lowest = FMath::Min(Lowest, H);
 		}
 	}
@@ -723,11 +831,13 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 			for (int32 I = 0; I < Cells; ++I)
 			{
 				float Most = 0.0f;
+				float Pool = 0.0f;
 				for (int32 K = 0; K < 4; ++K)
 				{
 					Most = FMath::Max(Most, Rivers[(J + Offsets[K][1]) * (Cells + 1) + I + Offsets[K][0]]);
+					Pool = FMath::Max(Pool, Marshes[(J + Offsets[K][1]) * (Cells + 1) + I + Offsets[K][0]]);
 				}
-				if (Most < 0.3f)
+				if (Most < 0.3f && Pool < 25.0f)
 				{
 					continue;
 				}
@@ -808,6 +918,23 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 	// What grows: a number of tries per kind, kept where the regions want it and where that kind
 	// gathers (woods of every size, rock heaps, flower patches, grass everywhere).
 	FRandomStream Random((int32)Hash(Key.X, Key.Y, Seed));
+	// The zones over this square, every 4 m (asked once, read by thousands of plants).
+	constexpr int32 ZoneCells = 16;
+	TArray<ForestZones::FMix> ZoneGrid;
+	ZoneGrid.SetNum((ZoneCells + 1) * (ZoneCells + 1));
+	for (int32 J = 0; J <= ZoneCells; ++J)
+	{
+		for (int32 I = 0; I <= ZoneCells; ++I)
+		{
+			ZoneGrid[J * (ZoneCells + 1) + I] = ForestZones::MixAt(Origin.X + I * ChunkSize / ZoneCells, Origin.Y + J * ChunkSize / ZoneCells, Seed);
+		}
+	}
+	auto ZoneAt = [&](float X, float Y) -> const ForestZones::FMix&
+	{
+		const int32 I = FMath::Clamp(FMath::RoundToInt((X - Origin.X) / ChunkSize * ZoneCells), 0, ZoneCells);
+		const int32 J = FMath::Clamp(FMath::RoundToInt((Y - Origin.Y) / ChunkSize * ZoneCells), 0, ZoneCells);
+		return ZoneGrid[J * (ZoneCells + 1) + I];
+	};
 	const FPlantKind* PathStone = nullptr;
 	for (const FPlantKind& Kind : Kinds)
 	{
@@ -816,8 +943,13 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 		{
 			MostDense = FMath::Max(MostDense, D);
 		}
-		const int32 Tries = FMath::CeilToInt(MostDense);
-		if (Tries <= 0)
+		// Dense woods hold more trees than any region: more tries, the zones keep their share.
+		const bool bTree = Kind.Growth == 1 && Kind.Zone < 0;
+		const bool bGrass = Kind.Growth == 5 && Kind.Zone < 0;
+		const float ZoneMost = bTree ? ForestZones::TreeFactor(ForestZones::EZone::DenseWood) : bGrass ? ForestZones::GrassFactor(ForestZones::EZone::Glade) : 1.0f;
+		const int32 Tries = Kind.Zone >= 0 ? FMath::CeilToInt(Kind.PerSquare) : FMath::CeilToInt(MostDense * ZoneMost);
+		const int32 KindIndex = UE_PTRDIFF_TO_INT32(&Kind - Kinds.GetData());
+		if (Tries <= 0 || KindIndex == HedgeKind || KindIndex == WallStoneKind)
 		{
 			if (Kind.Mesh->GetName() == TEXT("stone_smallFlatB"))
 			{
@@ -834,8 +966,9 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 			const float Yaw = Random.FRand() * 360.0f;
 			const float ScaleRoll = Random.FRand();
 			const float GatherRoll = Random.FRand();
-			// Out of its woods or patches: dropped before anything costly.
-			if (GatherRoll > GatherAt(Kind, X, Y))
+			// A zone's plant grows where its zone is; the others where they gather (woods, patches...).
+			const ForestZones::FMix* Zones = &ZoneAt(X, Y);
+			if (Kind.Zone >= 0 ? GatherRoll > Zones->Weights[Kind.Zone] : GatherRoll > GatherAt(Kind, X, Y) && !(bTree && GatherRoll < 0.85f * Zones->Weights[(int32)ForestZones::EZone::DenseWood]))
 			{
 				continue;
 			}
@@ -862,15 +995,29 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 					continue;
 				}
 			}
-			const FRegionMix Mix = MixAt(X, Y, H);
-			float Wanted = 0.0f;
-			for (int32 Index = 0; Index < R; ++Index)
+			if (Kind.Zone < 0)
 			{
-				Wanted += Mix.Weights[Index] * Kind.Density[Index];
-			}
-			if (Roll * MostDense > Wanted)
-			{
-				continue;
+				const FRegionMix Mix = MixAt(X, Y, H);
+				float Wanted = 0.0f;
+				for (int32 Index = 0; Index < R; ++Index)
+				{
+					Wanted += Mix.Weights[Index] * Kind.Density[Index];
+				}
+				// The zone's share: a dense wood doubles the trees, a wheat field keeps almost none.
+				float Factor = 1.0f;
+				if (bTree || bGrass)
+				{
+					Factor = 0.0f;
+					for (int32 Index = 0; Index < (int32)ForestZones::EZone::Count; ++Index)
+					{
+						const ForestZones::EZone Zone = (ForestZones::EZone)Index;
+						Factor += Zones->Weights[Index] * (bTree ? ForestZones::TreeFactor(Zone) : ForestZones::GrassFactor(Zone));
+					}
+				}
+				if (Roll * MostDense * ZoneMost > Wanted * Factor)
+				{
+					continue;
+				}
 			}
 			// No trees on the snow.
 			if (Kind.bCollides && H > 11000.0f)
@@ -932,6 +1079,55 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 		if (!Stones.IsEmpty())
 		{
 			AddPlants(*PathStone, Stones);
+		}
+	}
+
+	// The old field boundaries: a hedge here, a low wall of flat stones there, gaps where they fell.
+	if (Kinds.IsValidIndex(HedgeKind) && Kinds.IsValidIndex(WallStoneKind))
+	{
+		TArray<FTransform> Hedges;
+		TArray<FTransform> Walls;
+		for (float SY = Origin.Y + 50.0f; SY < Origin.Y + ChunkSize; SY += 100.0f)
+		{
+			for (float SX = Origin.X + 50.0f; SX < Origin.X + ChunkSize; SX += 100.0f)
+			{
+				const float X = SX + Random.FRandRange(-25.0f, 25.0f);
+				const float Y = SY + Random.FRandRange(-25.0f, 25.0f);
+				const float Yaw = Random.FRand() * 360.0f;
+				const float Size = Random.FRandRange(0.85f, 1.15f);
+				const float Keep = Random.FRand();
+				if (Keep > 0.85f || ForestZones::WallAt(X, Y, Seed) < 0.5f || PathAt(X, Y) > 0.3f || RiverAt(X, Y) > 0.1f)
+				{
+					continue;
+				}
+				const float H = LocalHeight(X, Y);
+				if (H < WaterAt(X, Y) + 10.0f)
+				{
+					continue;
+				}
+				// Long stretches of each: hedges where this noise is high, stone walls where it is low.
+				if (Noise(X, Y, 6000.0f, 77) > 0.0f)
+				{
+					Hedges.Add(FTransform(FRotator(0.0f, Yaw, 0.0f), FVector(X, Y, H - Kinds[HedgeKind].SinkCm) - GetActorLocation(), FVector(2.6f * Size)));
+				}
+				else
+				{
+					// Two courses of stones, the top one smaller.
+					Walls.Add(FTransform(FRotator(0.0f, Yaw, 0.0f), FVector(X, Y, H - Kinds[WallStoneKind].SinkCm) - GetActorLocation(), FVector(3.2f * Size, 3.2f * Size, 4.0f)));
+					if (Keep < 0.6f)
+					{
+						Walls.Add(FTransform(FRotator(0.0f, Yaw + 40.0f, 0.0f), FVector(X, Y, H + 18.0f) - GetActorLocation(), FVector(2.4f * Size, 2.4f * Size, 3.0f)));
+					}
+				}
+			}
+		}
+		if (!Hedges.IsEmpty())
+		{
+			AddPlants(Kinds[HedgeKind], Hedges);
+		}
+		if (!Walls.IsEmpty())
+		{
+			AddPlants(Kinds[WallStoneKind], Walls);
 		}
 	}
 
@@ -1441,6 +1637,8 @@ FString AForestEndlessWorld::PlaceName(EForestPlace Place)
 	case EForestPlace::AncientTree: return ForestLanguage::Pick(TEXT("Ancient tree"), TEXT("Arbre ancien"));
 	case EForestPlace::OldCamp: return ForestLanguage::Pick(TEXT("Abandoned camp"), TEXT("Camp abandonné"));
 	case EForestPlace::Cairn: return ForestLanguage::Pick(TEXT("Cairn"), TEXT("Cairn"));
+	case EForestPlace::Cottage: return ForestLanguage::Pick(TEXT("Abandoned house"), TEXT("Maison abandonnée"));
+	case EForestPlace::Hamlet: return ForestLanguage::Pick(TEXT("Abandoned hamlet"), TEXT("Hameau abandonné"));
 	default: return FString();
 	}
 }
@@ -1453,22 +1651,23 @@ bool AForestEndlessWorld::PlaceInSite(const FIntPoint& Site, FPlace& Out) const
 		return false;
 	}
 	// Which places each region likes.
-	static const EForestPlace Liked[R][3] = {
-		{EForestPlace::AncientTree, EForestPlace::Ruins, EForestPlace::OldCamp},		// forest
-		{EForestPlace::AncientTree, EForestPlace::Ruins, EForestPlace::OldCamp},		// autumn
-		{EForestPlace::StoneCircle, EForestPlace::Ruins, EForestPlace::OldCamp},		// meadow
-		{EForestPlace::OldCamp, EForestPlace::StoneCircle, EForestPlace::Cairn},		// pines
-		{EForestPlace::Cairn, EForestPlace::StoneCircle, EForestPlace::Cairn},			// highlands
-		{EForestPlace::OldCamp, EForestPlace::StoneCircle, EForestPlace::Ruins},		// shore
+	using P = EForestPlace;
+	static const EForestPlace Liked[R][5] = {
+		{P::AncientTree, P::Ruins, P::OldCamp, P::Cottage, P::Hamlet},		// forest
+		{P::AncientTree, P::Ruins, P::OldCamp, P::Cottage, P::Cottage},		// autumn
+		{P::StoneCircle, P::Ruins, P::Cottage, P::Hamlet, P::Hamlet},		// meadow
+		{P::OldCamp, P::StoneCircle, P::Cairn, P::Cottage, P::OldCamp},		// pines
+		{P::Cairn, P::StoneCircle, P::Cairn, P::Ruins, P::Cairn},			// highlands
+		{P::OldCamp, P::StoneCircle, P::Ruins, P::Cottage, P::Hamlet},		// shore
 	};
-	static const float Radii[] = {900.0f, 800.0f, 1000.0f, 650.0f, 600.0f};
-	static const float ChestDistance[] = {150.0f, 200.0f, 430.0f, 330.0f, 330.0f};
+	static const float Radii[] = {900.0f, 800.0f, 1000.0f, 650.0f, 600.0f, 1000.0f, 1900.0f};
+	static const float ChestDistance[] = {150.0f, 200.0f, 430.0f, 330.0f, 330.0f, 520.0f, 380.0f};
 	for (int32 Try = 0; Try < 4; ++Try)
 	{
 		const float X = Site.X * SiteSize + Random.FRandRange(3500.0f, SiteSize - 3500.0f);
 		const float Y = Site.Y * SiteSize + Random.FRandRange(3500.0f, SiteSize - 3500.0f);
 		const float Yaw = Random.FRand() * 360.0f;
-		const int32 Pick = Random.RandRange(0, 2);
+		const int32 Pick = Random.RandRange(0, 4);
 		const float H = HeightAt(X, Y);
 		if (H < WaterAt(X, Y) + 80.0f || X * X + Y * Y < FMath::Square(4000.0f))
 		{
@@ -1487,6 +1686,22 @@ bool AForestEndlessWorld::PlaceInSite(const FIntPoint& Site, FPlace& Out) const
 			continue;
 		}
 		Out.Kind = Liked[(int32)RegionAt(X, Y)][Pick];
+		// A hamlet wants more room: gentle, dry ground farther out too, or a single house instead.
+		if (Out.Kind == EForestPlace::Hamlet)
+		{
+			for (int32 Step = 0; Step < 8; ++Step)
+			{
+				const float Angle = Step * PI / 4.0f + PI / 8.0f;
+				const float AX = X + FMath::Cos(Angle) * 1300.0f;
+				const float AY = Y + FMath::Sin(Angle) * 1300.0f;
+				const float Around = HeightAt(AX, AY);
+				if (FMath::Abs(Around - H) > 450.0f || Around < WaterAt(AX, AY) + 40.0f)
+				{
+					Out.Kind = EForestPlace::Cottage;
+					break;
+				}
+			}
+		}
 		Out.Site = Site;
 		Out.Center = FVector(X, Y, H);
 		Out.Radius = Radii[(int32)Out.Kind];
@@ -1746,8 +1961,203 @@ void AForestEndlessWorld::BuildPlace(FChunk& Chunk)
 		}
 		break;
 	}
+	case EForestPlace::Cottage:
+	{
+		AddCottage(Chunk, C, Place.Yaw, Random.RandRange(2, 3), Random);
+		break;
+	}
+	case EForestPlace::Hamlet:
+	{
+		// An old fountain on a little square of flagstones, dry and mossy, three houses turned towards it.
+		const FTransform Fountain(FRotator(0.0f, Place.Yaw, 0.0f), FVector(C.X, C.Y, HeightAt(C.X, C.Y) - 4.0f), FVector(3.0f));
+		AddKitPiece(Chunk, TEXT("../fountain-center"), Fountain);
+		for (int32 Corner = 0; Corner < 4; ++Corner)
+		{
+			const FRotator Turn(0.0f, Place.Yaw + Corner * 90.0f, 0.0f);
+			const FVector P = C + Turn.RotateVector(FVector(300.0f, 300.0f, 0.0f));
+			AddKitPiece(Chunk, TEXT("../fountain-corner-inner-square"), FTransform(Turn, FVector(P.X, P.Y, HeightAt(P.X, P.Y) - 4.0f), FVector(3.0f)));
+		}
+		AddBlocker(Chunk, Fountain, FVector(0.0f, 0.0f, 40.0f), FVector(140.0f, 140.0f, 40.0f));
+		for (int32 Index = 0; Index < 10; ++Index)
+		{
+			AddProp(Chunk, *K(TEXT("stone_smallFlatB")), At(Random.FRand() * 360.0f, Random.FRandRange(480.0f, 700.0f)), Random.FRand() * 360.0f, Random.FRandRange(2.6f, 3.4f), nullptr, 4.0f);
+		}
+		// The houses around it, their long side to the square.
+		const float Start = Random.FRand() * 40.0f;
+		for (int32 House = 0; House < 3; ++House)
+		{
+			const float Angle = Start + 60.0f + House * 120.0f + Random.FRandRange(-15.0f, 15.0f);
+			const FVector Spot = At(Angle, Random.FRandRange(1050.0f, 1250.0f));
+			AddCottage(Chunk, Spot, Place.Yaw + Angle + 90.0f, House == 0 ? 3 : 2, Random);
+		}
+		// A lantern that someone still lights: the one warm thing left.
+		if (UStaticMeshComponent* Lantern = AddProp(Chunk, *T(TEXT("lantern")), At(Start, 520.0f), 0.0f, 1.3f, &Iron, 0.0f))
+		{
+			AddLight(Chunk, Lantern->Bounds.Origin + FVector(0.0f, 0.0f, 40.0f));
+		}
+		break;
+	}
 	default:
 		break;
+	}
+}
+
+UStaticMeshComponent* AForestEndlessWorld::AddKitPiece(FChunk& Chunk, const TCHAR* Name, const FTransform& Where)
+{
+	// "../name": a piece of the town kit, one folder up.
+	FString Short(Name);
+	const bool bTown = Short.RemoveFromStart(TEXT("../"));
+	const FString Path = FString::Printf(TEXT("%s%s"), bTown ? Town : HouseKit, *Short);
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("%s.%s"), *Path, *Short));
+	if (!Mesh)
+	{
+		UE_LOG(LogForestGame, Warning, TEXT("Endless world: no house piece %s"), *Path);
+		return nullptr;
+	}
+	KeepAlive.Add(Mesh);
+	UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
+	Piece->SetStaticMesh(Mesh);
+	Piece->SetupAttachment(RootComponent);
+	Piece->SetMobility(EComponentMobility::Movable);
+	Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Piece->SetWorldTransform(Where);
+	// The house kit's colours, curved with the round world (the town pieces share its atlas).
+	if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, HouseKitMaterialPath))
+	{
+		for (int32 Slot = 0; Slot < Mesh->GetStaticMaterials().Num(); ++Slot)
+		{
+			Piece->SetMaterial(Slot, Material);
+		}
+	}
+	Piece->RegisterComponent();
+	Chunk.Props.Add(Piece);
+	return Piece;
+}
+
+void AForestEndlessWorld::AddBlocker(FChunk& Chunk, const FTransform& Where, const FVector& Center, const FVector& Extent)
+{
+	// Center and Extent in the kit's own units (Where's scale applies to both).
+	UBoxComponent* Box = NewObject<UBoxComponent>(this);
+	Box->SetupAttachment(RootComponent);
+	Box->SetMobility(EComponentMobility::Movable);
+	Box->SetBoxExtent(Extent * Where.GetScale3D());
+	Box->SetCollisionProfileName(TEXT("BlockAll"));
+	Box->SetWorldLocationAndRotation(Where.TransformPosition(Center), Where.GetRotation());
+	Box->RegisterComponent();
+	Chunk.Props.Add(Box);
+}
+
+void AForestEndlessWorld::AddCottage(FChunk& Chunk, const FVector& Center, float Yaw, int32 Length, FRandomStream& Random)
+{
+	constexpr float Cell = 300.0f;
+	const FRotator Turn(0.0f, Yaw, 0.0f);
+	auto CellSpot = [&](int32 Index) { return Center + Turn.RotateVector(FVector((Index - (Length - 1) * 0.5f) * Cell, 0.0f, 0.0f)); };
+
+	// The floor sits just above the highest ground under the house; a stone base fills in below it.
+	float Highest = -BIG_NUMBER;
+	float Lowest = BIG_NUMBER;
+	for (int32 Index = 0; Index < Length; ++Index)
+	{
+		for (const FVector2D& Corner : {FVector2D(-1, -1), FVector2D(1, -1), FVector2D(1, 1), FVector2D(-1, 1), FVector2D(0, 0)})
+		{
+			const FVector P = CellSpot(Index) + Turn.RotateVector(FVector(Corner.X, Corner.Y, 0.0f) * Cell * 0.5f);
+			const float H = HeightAt(P.X, P.Y);
+			Highest = FMath::Max(Highest, H);
+			Lowest = FMath::Min(Lowest, H);
+		}
+	}
+	const float FloorZ = Highest + 20.0f;
+	const float Depth = FloorZ - Lowest + 40.0f;
+
+	// Which cell lost its roof (a long house often keeps half of it), where the door is.
+	const int32 FallenRoof = Random.FRand() < 0.7f ? Random.RandRange(0, Length - 1) : -1;
+	const int32 DoorCell = Random.RandRange(0, Length - 1);
+	const int32 DoorSide = Random.FRand() < 0.5f ? 1 : 3;
+	for (int32 Index = 0; Index < Length; ++Index)
+	{
+		const FVector Spot = CellSpot(Index);
+		const FTransform Base(Turn, FVector(Spot.X, Spot.Y, FloorZ), FVector(3.0f));
+		// Stone base (kit block: 1 m cube, its bottom at its pivot) and the plank floor on it.
+		AddKitPiece(Chunk, TEXT("wall-block"), FTransform(Turn, FVector(Spot.X, Spot.Y, FloorZ - 18.0f - Depth), FVector(2.94f, 2.94f, Depth / 100.0f)));
+		AddKitPiece(Chunk, TEXT("planks"), FTransform(Turn, FVector(Spot.X, Spot.Y, FloorZ - 18.0f), FVector(3.0f)));
+		AddBlocker(Chunk, Base, FVector(0.0f, 0.0f, -(Depth + 18.0f) / 6.0f), FVector(50.0f, 50.0f, (Depth + 18.0f) / 6.0f));
+		if (Index == FallenRoof)
+		{
+			// The roof lies in pieces on the floor, a bush grows through.
+			const FVector Fallen = Spot + Turn.RotateVector(FVector(Random.FRandRange(-40.0f, 40.0f), Random.FRandRange(-60.0f, 60.0f), 0.0f));
+			AddKitPiece(Chunk, TEXT("planks"), FTransform(FRotator(Random.FRandRange(14.0f, 24.0f), Yaw + Random.FRandRange(-25.0f, 25.0f), 8.0f), FVector(Fallen.X, Fallen.Y, FloorZ + 30.0f), FVector(2.4f)));
+			AddProp(Chunk, *FString::Printf(TEXT("%splant_bushLarge.plant_bushLarge"), Kenney), FVector(Spot.X, Spot.Y, FloorZ), Random.FRand() * 360.0f, Random.FRandRange(2.6f, 3.4f), nullptr, 0.0f);
+		}
+		else
+		{
+			AddKitPiece(Chunk, TEXT("roof-gable"), FTransform(Turn, FVector(Spot.X, Spot.Y, FloorZ + 300.0f), FVector(3.0f)));
+		}
+		// The walls of this cell: the two long sides, and the gable ends at the first and last cells.
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			if ((Side == 0 && Index != Length - 1) || (Side == 2 && Index != 0))
+			{
+				continue;
+			}
+			// Kit walls stand on their cell's +X edge: turning them by a quarter puts them on the next side.
+			const FTransform Wall(FRotator(0.0f, Yaw + Side * 90.0f, 0.0f), Base.GetLocation(), FVector(3.0f));
+			const float Roll = Random.FRand();
+			if (Index == DoorCell && Side == DoorSide)
+			{
+				AddKitPiece(Chunk, TEXT("wall-wood-doorway-square"), Wall);
+				AddBlocker(Chunk, Wall, FVector(45.0f, 37.0f, 50.0f), FVector(5.0f, 13.0f, 50.0f));
+				AddBlocker(Chunk, Wall, FVector(45.0f, -37.0f, 50.0f), FVector(5.0f, 13.0f, 50.0f));
+			}
+			else if (Roll < 0.15f)
+			{
+				// Gone: its planks lie in the grass where it fell.
+				const FVector Out = Wall.GetLocation() + Wall.GetRotation().RotateVector(FVector(230.0f, 0.0f, 0.0f));
+				AddKitPiece(Chunk, TEXT("planks"), FTransform(FRotator(4.0f, Yaw + Side * 90.0f + Random.FRandRange(-30.0f, 30.0f), 0.0f), FVector(Out.X, Out.Y, HeightAt(Out.X, Out.Y) + 2.0f), FVector(2.2f, 1.2f, 3.0f)));
+			}
+			else if (Roll < 0.4f)
+			{
+				AddKitPiece(Chunk, TEXT("wall-wood-half"), Wall);
+				AddBlocker(Chunk, Wall, FVector(45.0f, 0.0f, 25.0f), FVector(5.0f, 50.0f, 25.0f));
+			}
+			else
+			{
+				AddKitPiece(Chunk, Roll < 0.7f ? TEXT("wall-wood-window-shutters") : TEXT("wall-wood"), Wall);
+				AddBlocker(Chunk, Wall, FVector(45.0f, 0.0f, 50.0f), FVector(5.0f, 50.0f, 50.0f));
+			}
+		}
+	}
+
+	// The yard gone wild: a broken fence on the door's side, bushes against the walls, old firewood, a cold lantern.
+	const float HalfLength = Length * Cell * 0.5f;
+	auto Around = [&](float X, float Y)
+	{
+		const FVector P = Center + Turn.RotateVector(FVector(X, Y, 0.0f));
+		return FVector(P.X, P.Y, HeightAt(P.X, P.Y));
+	};
+	const float Front = DoorSide == 1 ? 1.0f : -1.0f;
+	for (int32 Post = -Length - 1; Post <= Length + 1; ++Post)
+	{
+		if (Random.FRand() < 0.35f)
+		{
+			continue;	// fallen
+		}
+		// Fence pieces stand on their +X edge too: a quarter turn lines them up along the house.
+		const FRotator Along(0.0f, Yaw + (Front > 0.0f ? 90.0f : -90.0f), Random.FRand() < 0.3f ? Random.FRandRange(-16.0f, 16.0f) : 0.0f);
+		const FVector P = Around(Post * 160.0f, Front * 560.0f) - FRotator(0.0f, Along.Yaw, 0.0f).RotateVector(FVector(46.0f * 1.6f, 0.0f, 0.0f));
+		AddKitPiece(Chunk, TEXT("../fence-gate"), FTransform(Along, FVector(P.X, P.Y, P.Z - 6.0f), FVector(1.6f)));
+	}
+	const TCHAR* Bushes[] = {TEXT("plant_bushLarge"), TEXT("plant_bushDetailed"), TEXT("plant_bush"), TEXT("plant_flatTall")};
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		const float Side = Random.FRand() < 0.5f ? 1.0f : -1.0f;
+		AddProp(Chunk, *FString::Printf(TEXT("%s%s.%s"), Kenney, Bushes[Index % 4], Bushes[Index % 4]), Around(Random.FRandRange(-HalfLength - 80.0f, HalfLength + 80.0f), Side * Random.FRandRange(190.0f, 260.0f)), Random.FRand() * 360.0f, Random.FRandRange(2.2f, 3.2f), nullptr, 0.0f);
+	}
+	AddProp(Chunk, *FString::Printf(TEXT("%slog_stack.log_stack"), Kenney), Around(HalfLength + 130.0f, -Front * 80.0f), Yaw + 90.0f, 3.0f, nullptr, 4.0f);
+	const FLinearColor Iron(0.12f, 0.1f, 0.09f);
+	AddProp(Chunk, *FString::Printf(TEXT("%slantern.lantern"), Town), Around(-HalfLength - 90.0f, Front * 200.0f), Yaw, 1.1f, &Iron, 0.0f);
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		AddProp(Chunk, *FString::Printf(TEXT("%sstone_smallA.stone_smallA"), Kenney), Around(Random.FRandRange(-HalfLength - 200.0f, HalfLength + 200.0f), -Front * Random.FRandRange(260.0f, 420.0f)), Random.FRand() * 360.0f, Random.FRandRange(1.6f, 2.4f));
 	}
 }
 
@@ -1791,7 +2201,7 @@ void AForestEndlessWorld::VisitPlaces()
 	}
 }
 
-void AForestEndlessWorld::GoToNearestPlace()
+void AForestEndlessWorld::GoToNearestPlace(EForestPlace Only)
 {
 	ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
 	if (!Player)
@@ -1808,7 +2218,8 @@ void AForestEndlessWorld::GoToNearestPlace()
 		for (int32 DX = -4; DX <= 4; ++DX)
 		{
 			FPlace Place;
-			if (PlaceInSite(Here + FIntPoint(DX, DY), Place) && !(Journal && Journal->KnowsPlace(PlaceKey(Place))))
+			if (PlaceInSite(Here + FIntPoint(DX, DY), Place) && !(Journal && Journal->KnowsPlace(PlaceKey(Place)))
+				&& (Only == EForestPlace::None || Place.Kind == Only || (Only == EForestPlace::Cottage && Place.Kind == EForestPlace::Hamlet)))
 			{
 				const float Distance = FVector::Dist2D(From, Place.Center);
 				if (Distance < BestDistance)

@@ -60,6 +60,8 @@ public:
 	void MakeWarm(float Seconds = 240.0f);
 	/** Stew in the belly: no hunger at all for a while. */
 	bool IsSated() const { return SatedTime > 0.0f; }
+	/** Jam in the belly: the player walks faster (UForestGait reads it). */
+	bool HasLightFeet() const { return SwiftTime > 0.0f; }
 
 	/** The player just ate this meal: its effects and a word about it. */
 	void OnAte(FName Meal);
@@ -131,8 +133,6 @@ private:
 	float EyesTime = 0.0f;
 	float SatedTime = 0.0f;
 	float SwiftTime = 0.0f;
-	/** The player's walking speed before light feet (0 = not changed). */
-	float NormalWalkSpeed = 0.0f;
 	float FireCheck = 0.0f;
 	FVector PlayerSpot = FVector::ZeroVector;
 	TArray<FCooking> Cooking;

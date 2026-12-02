@@ -1,5 +1,6 @@
 #include "ForestLife.h"
 
+#include "ForestStyle.h"
 #include "ForestBlocks.h"
 #include "ForestSpirit.h"
 
@@ -157,8 +158,8 @@ namespace
 		{
 			TWeakObjectPtr<UForestLife> Weak = Args._Life;
 			const FLinearColor Cream(0.98f, 0.94f, 0.84f, 1.0f);
-			const FLinearColor Shade(0.02f, 0.03f, 0.02f, 0.55f);
-			auto Panel = []() { return FCoreStyle::Get().GetBrush("WhiteBrush"); };
+			const FLinearColor Shade(0.035f, 0.03f, 0.02f, 0.78f);
+			auto Panel = []() { return ForestStyle::Card(); };
 
 			FSlateFontInfo BannerFont = FCoreStyle::GetDefaultFontStyle("Bold", 30);
 			BannerFont.OutlineSettings.OutlineSize = 2;
@@ -248,8 +249,7 @@ namespace
 				.Padding(FMargin(0.0f, 22.0f, 0.0f, 0.0f))
 				[
 					SNew(SBorder)
-					.BorderImage(Panel())
-					.BorderBackgroundColor(Shade)
+					.BorderImage(ForestStyle::Badge())
 					.Padding(FMargin(22.0f, 8.0f))
 					[
 						SNew(SVerticalBox)
@@ -345,8 +345,7 @@ namespace
 				.Padding(FMargin(0.0f, 0.0f, 0.0f, 140.0f))
 				[
 					SNew(SBorder)
-					.BorderImage(Panel())
-					.BorderBackgroundColor(Shade)
+					.BorderImage(ForestStyle::Panel())
 					.Padding(FMargin(28.0f, 10.0f))
 					.Visibility_Lambda([Weak]() { return Weak.IsValid() && !Weak->GetPrompt().IsEmpty() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 					[

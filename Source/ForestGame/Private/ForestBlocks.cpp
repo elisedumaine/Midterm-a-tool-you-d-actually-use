@@ -15,6 +15,7 @@
 #include "ForestHouse.h"
 #include "ForestJournal.h"
 #include "ForestLanguage.h"
+#include "ForestStyle.h"
 #include "ForestLife.h"
 #include "ForestSky.h"
 #include "ForestSurvival.h"
@@ -120,7 +121,6 @@ namespace
 	const FLinearColor Cream(0.97f, 0.95f, 0.88f, 1.0f);
 	const FLinearColor Dim(0.62f, 0.62f, 0.58f, 1.0f);
 	const FLinearColor Gold(0.98f, 0.80f, 0.42f, 1.0f);
-	const FLinearColor Shade(0.02f, 0.03f, 0.02f, 0.6f);
 
 	/** The block bar, the crafting panel, the home badge and the dark of sleep. */
 	class SForestBlocksOverlay : public SCompoundWidget
@@ -145,13 +145,11 @@ namespace
 						.WidthOverride(118.0f)
 						[
 							SNew(SBorder)
-							.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-							.BorderBackgroundColor_Lambda([Weak, Type]()
+							.BorderImage_Lambda([Weak, Type]()
 							{
-								const bool bChosen = Weak.IsValid() && Weak->GetSelected() == Type;
-								return FSlateColor(bChosen ? FLinearColor(0.55f, 0.40f, 0.12f, 0.85f) : Shade);
+								return Weak.IsValid() && Weak->GetSelected() == Type ? ForestStyle::CardSelected() : ForestStyle::Panel();
 							})
-							.Padding(FMargin(8.0f, 6.0f))
+							.Padding(FMargin(10.0f, 7.0f))
 							[
 								SNew(SVerticalBox)
 								+ SVerticalBox::Slot().AutoHeight()
@@ -177,30 +175,76 @@ namespace
 			TSharedRef<SVerticalBox> Recipes = SNew(SVerticalBox);
 			Recipes->AddSlot()
 				.AutoHeight()
-				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
 				[
-					SNew(STextBlock)
-					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
-					.ColorAndOpacity(Gold)
-					.Text_Lambda([Weak]()
+					ForestStyle::Title([Weak]()
 					{
 						const bool bBench = Weak.IsValid() && Weak->IsNearWorkbench();
-						return FText::FromString(bBench
-							? ForestLanguage::Pick(TEXT("CRAFT at the workbench  —  press a number   [T] Close"), TEXT("FABRIQUER à l'établi  —  appuie sur un chiffre   [T] Fermer"))
-							: ForestLanguage::Pick(TEXT("CRAFT  —  press a number   [T] Close   (no workbench near)"), TEXT("FABRIQUER  —  appuie sur un chiffre   [T] Fermer   (pas d'établi ici)")));
+						return FString(bBench ? ForestLanguage::Pick(TEXT("CRAFT  ·  at the workbench"), TEXT("FABRIQUER  ·  à l'établi"))
+							: ForestLanguage::Pick(TEXT("CRAFT"), TEXT("FABRIQUER")));
+					})
+				];
+			Recipes->AddSlot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 10.0f)
+				[
+					ForestStyle::Hints([Weak]()
+					{
+						TArray<FString> Pairs = {TEXT("1-9"), ForestLanguage::Pick(TEXT("Make"), TEXT("Fabriquer")), TEXT("T"), ForestLanguage::Pick(TEXT("Close"), TEXT("Fermer"))};
+						if (!(Weak.IsValid() && Weak->IsNearWorkbench()))
+						{
+							Pairs.Append({TEXT(""), ForestLanguage::Pick(TEXT("No workbench near"), TEXT("Pas d'établi ici"))});
+						}
+						return Pairs;
 					})
 				];
 			const int32 Count = Weak.IsValid() ? Weak->NumRecipes() : 0;
 			for (int32 Index = 0; Index < Count; ++Index)
 			{
+				// One card per recipe: its key, its name, what it costs; dim while it can't be made.
 				Recipes->AddSlot()
 					.AutoHeight()
 					.Padding(0.0f, 3.0f)
 					[
-						SNew(STextBlock)
-						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 13))
-						.Text_Lambda([Weak, Index]() { return FText::FromString(Weak.IsValid() ? Weak->RecipeText(Index) : FString()); })
-						.ColorAndOpacity_Lambda([Weak, Index]() { return FSlateColor(Weak.IsValid() && Weak->CanCraft(Index) ? Cream : Dim); })
+						SNew(SBorder)
+						.BorderImage(ForestStyle::Card())
+						.BorderBackgroundColor_Lambda([Weak, Index]()
+						{
+							return FSlateColor(Weak.IsValid() && Weak->CanCraft(Index) ? FLinearColor(0.2f, 0.17f, 0.1f, 0.9f) : FLinearColor(0.08f, 0.07f, 0.05f, 0.7f));
+						})
+						.Padding(FMargin(10.0f, 6.0f))
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(0.0f, 0.0f, 12.0f, 0.0f))
+							[
+								ForestStyle::Key(FString::FromInt(Index + 1))
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+							[
+								SNew(SVerticalBox)
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									SNew(STextBlock)
+									.Font(ForestStyle::BodyFont(13))
+									.Text_Lambda([Weak, Index]()
+									{
+										if (!Weak.IsValid())
+										{
+											return FText::GetEmpty();
+										}
+										const FString Bench = Weak->RecipeNeedsWorkbench(Index) ? ForestLanguage::Pick(TEXT("   · workbench"), TEXT("   · établi")) : TEXT("");
+										return FText::FromString(Weak->RecipeName(Index) + Bench);
+									})
+									.ColorAndOpacity_Lambda([Weak, Index]() { return FSlateColor(Weak.IsValid() && Weak->CanCraft(Index) ? Cream : Dim); })
+								]
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									SNew(STextBlock)
+									.Font(ForestStyle::SmallFont(10))
+									.ColorAndOpacity_Lambda([Weak, Index]() { return FSlateColor(Weak.IsValid() && Weak->CanCraft(Index) ? ForestStyle::Gold : Dim); })
+									.Text_Lambda([Weak, Index]() { return FText::FromString(Weak.IsValid() ? Weak->RecipeCost(Index) : FString()); })
+								]
+							]
+						]
 					];
 			}
 
@@ -224,8 +268,7 @@ namespace
 				[
 					SNew(SBorder)
 					.Visibility_Lambda([Weak]() { return Weak.IsValid() && Weak->ShowsHud() && Weak->IsPlayerHome() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(Shade)
+					.BorderImage(ForestStyle::Badge())
 					.Padding(FMargin(18.0f, 6.0f))
 					[
 						SNew(STextBlock)
@@ -251,15 +294,30 @@ namespace
 					.HAlign(HAlign_Center)
 					.Padding(0.0f, 0.0f, 0.0f, 6.0f)
 					[
-						SNew(STextBlock)
-						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
-						.ColorAndOpacity(Gold)
-						.ShadowOffset(FVector2D(0.0f, 1.5f))
-						.Text_Lambda([]()
-						{
-							return FText::FromString(ForestLanguage::Pick(TEXT("BLOCKS   Left click: place   Right click: take back   Wheel / 1-6: choose   [G] Done"),
-								TEXT("BLOCS   Clic gauche : poser   Clic droit : reprendre   Molette / 1-6 : choisir   [G] Fini")));
-						})
+						SNew(SBorder)
+						.BorderImage(ForestStyle::Badge())
+						.Padding(FMargin(16.0f, 6.0f))
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin(0.0f, 0.0f, 16.0f, 0.0f))
+							[
+								SNew(STextBlock)
+								.Font(ForestStyle::TitleFont(13))
+								.ColorAndOpacity(Gold)
+								.Text_Lambda([]() { return FText::FromString(ForestLanguage::Pick(TEXT("BLOCKS"), TEXT("BLOCS"))); })
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[
+								ForestStyle::Hints([]()
+								{
+									return TArray<FString>{
+										ForestLanguage::Pick(TEXT("Left click"), TEXT("Clic gauche")), ForestLanguage::Pick(TEXT("Place"), TEXT("Poser")),
+										ForestLanguage::Pick(TEXT("Right click"), TEXT("Clic droit")), ForestLanguage::Pick(TEXT("Take back"), TEXT("Reprendre")),
+										ForestLanguage::Pick(TEXT("Wheel|1-6"), TEXT("Molette|1-6")), ForestLanguage::Pick(TEXT("Choose"), TEXT("Choisir")),
+										TEXT("G"), ForestLanguage::Pick(TEXT("Done"), TEXT("Fini"))};
+								})
+							]
+						]
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
@@ -276,11 +334,14 @@ namespace
 				[
 					SNew(SBorder)
 					.Visibility_Lambda([Weak]() { return Weak.IsValid() && Weak->ShowsHud() && Weak->IsCraftMenuOpen() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(Shade)
-					.Padding(FMargin(20.0f, 14.0f))
+					.BorderImage(ForestStyle::Panel())
+					.Padding(FMargin(22.0f, 16.0f))
 					[
-						Recipes
+						SNew(SBox)
+						.MinDesiredWidth(380.0f)
+						[
+							Recipes
+						]
 					]
 				]
 			];
@@ -884,6 +945,11 @@ FString UForestBlocks::RecipeText(int32 Index) const
 		Text += ForestLanguage::Pick(TEXT("   (workbench)"), TEXT("   (établi)"));
 	}
 	return Text;
+}
+
+bool UForestBlocks::RecipeNeedsWorkbench(int32 Index) const
+{
+	return CraftRecipes().IsValidIndex(Index) && CraftRecipes()[Index].bWorkbench;
 }
 
 bool UForestBlocks::CanCraft(int32 Index) const

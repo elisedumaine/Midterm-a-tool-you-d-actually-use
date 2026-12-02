@@ -3,6 +3,7 @@
 #include "AudioDevice.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "ForestStyle.h"
 #include "ForestBlocks.h"
 #include "ForestGameInstance.h"
 #include "ForestGameManager.h"
@@ -103,7 +104,7 @@ TSharedRef<SWidget> UForestPauseWidget::Button(TFunction<FString()> Label, TFunc
 	FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", bMain ? 22 : 16);
 	Font.LetterSpacing = bMain ? 260 : 140;
 	return SNew(SButton)
-		.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+		.ButtonStyle(&ForestStyle::Button())
 		.ContentPadding(bMain ? FMargin(56.0f, 12.0f) : FMargin(26.0f, 9.0f))
 		.HAlign(HAlign_Center)
 		.ButtonColorAndOpacity(bMain ? FLinearColor(0.95f, 0.78f, 0.45f, 0.34f) : FLinearColor(0.2f, 0.2f, 0.2f, 0.3f))
@@ -123,7 +124,7 @@ TSharedRef<SWidget> UForestPauseWidget::Row(TFunction<FString()> Label, TFunctio
 	auto Arrow = [Step](const TCHAR* Glyph, int32 Direction) -> TSharedRef<SWidget>
 	{
 		return SNew(SButton)
-			.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+			.ButtonStyle(&ForestStyle::Button())
 			.ContentPadding(FMargin(14.0f, 4.0f))
 			.ButtonColorAndOpacity(FLinearColor(0.95f, 0.78f, 0.45f, 0.22f))
 			.OnClicked_Lambda([Step, Direction]() { Step(Direction); return FReply::Handled(); })

@@ -113,6 +113,8 @@ public:
 	bool CanAffordBlock(int32 Type) const;
 	int32 NumRecipes() const;
 	FString RecipeText(int32 Index) const;
+	/** For the crafting panel's cards. */
+	bool RecipeNeedsWorkbench(int32 Index) const;
 	/** For the journal: a recipe's key (its English name), its name and its cost. */
 	static FName RecipeKey(int32 Index);
 	FString RecipeName(int32 Index) const;

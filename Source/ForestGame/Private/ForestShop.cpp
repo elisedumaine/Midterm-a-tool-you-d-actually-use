@@ -3,6 +3,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/World.h"
+#include "ForestStyle.h"
 #include "ForestBlocks.h"
 #include "ForestGameManager.h"
 #include "ForestLanguage.h"
@@ -187,7 +188,7 @@ TSharedRef<SWidget> UForestShopWidget::RebuildWidget()
 	auto SmallButton = [](TFunction<FString()> Label, TFunction<void()> Click, TFunction<FLinearColor()> Color) -> TSharedRef<SWidget>
 	{
 		return SNew(SButton)
-			.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+			.ButtonStyle(&ForestStyle::Button())
 			.ContentPadding(FMargin(16.0f, 5.0f))
 			.HAlign(HAlign_Center)
 			.ButtonColorAndOpacity_Lambda([Color]() { return Color(); })
@@ -328,9 +329,8 @@ TSharedRef<SWidget> UForestShopWidget::RebuildWidget()
 		.VAlign(VAlign_Fill)
 		[
 			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.01f, 0.015f, 0.02f, 0.7f))
-			.Padding(FMargin(70.0f, 90.0f, 50.0f, 40.0f))
+			.BorderImage(ForestStyle::Panel())
+			.Padding(FMargin(56.0f, 48.0f, 50.0f, 40.0f))
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()

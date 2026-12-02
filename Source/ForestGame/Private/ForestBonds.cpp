@@ -4,6 +4,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "ForestStyle.h"
 #include "ForestAnimal.h"
 #include "ForestBlocks.h"
 #include "ForestBuilding.h"
@@ -176,8 +177,7 @@ namespace
 				[
 					SNew(SBorder)
 					.Visibility_Lambda([Weak]() { return Weak.IsValid() && Weak->ShowsCounter() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(FLinearColor(0.02f, 0.02f, 0.05f, 0.55f))
+					.BorderImage(ForestStyle::Badge())
 					.Padding(FMargin(18.0f, 6.0f))
 					[
 						SNew(STextBlock)

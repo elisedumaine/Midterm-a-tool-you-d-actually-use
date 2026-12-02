@@ -1,5 +1,6 @@
 #include "ForestJournal.h"
 
+#include "ForestStyle.h"
 #include "ForestEndlessWorld.h"
 
 #include "Engine/GameViewportClient.h"
@@ -64,8 +65,7 @@ namespace
 					.Visibility_Lambda([Weak]() { return Weak.IsValid() && Weak->IsOpen() && Weak->ShowsHud() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 					[
 						SNew(SBorder)
-						.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-						.BorderBackgroundColor(FLinearColor(0.08f, 0.06f, 0.03f, 0.86f))
+						.BorderImage(ForestStyle::Panel())
 						.Padding(FMargin(24.0f, 18.0f))
 						[
 							SNew(SVerticalBox)

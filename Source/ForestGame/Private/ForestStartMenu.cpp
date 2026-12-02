@@ -1,5 +1,6 @@
 #include "ForestStartMenu.h"
 
+#include "ForestStyle.h"
 #include "ForestGameInstance.h"
 #include "HAL/PlatformTime.h"
 #include "Styling/CoreStyle.h"
@@ -152,7 +153,7 @@ TSharedRef<SWidget> UForestStartMenu::RebuildWidget()
 				.HAlign(HAlign_Center)
 				[
 					SNew(SButton)
-					.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+					.ButtonStyle(&ForestStyle::Button())
 					.ContentPadding(FMargin(84.0f, 16.0f))
 					.ButtonColorAndOpacity_Lambda([Self]() { return FLinearColor(0.95f, 0.78f, 0.45f, 0.28f * (Self.IsValid() ? Self->Appear(1.5f) : 0.0f)); })
 					.OnClicked_UObject(this, &UForestStartMenu::HandlePlayClicked)
@@ -184,7 +185,7 @@ TSharedRef<SWidget> UForestStartMenu::LanguageButton(EForestLanguage Language)
 	auto Chosen = [Language]() { return ForestLanguage::Get() == Language; };
 	TWeakObjectPtr<UForestStartMenu> Self = this;
 	return SNew(SButton)
-		.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+		.ButtonStyle(&ForestStyle::Button())
 		.ContentPadding(FMargin(22.0f, 8.0f))
 		.ButtonColorAndOpacity_Lambda([Self, Chosen]()
 		{

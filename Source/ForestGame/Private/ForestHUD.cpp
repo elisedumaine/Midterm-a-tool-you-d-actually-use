@@ -123,6 +123,7 @@ void AForestHUD::DrawHUD()
 	if (Manager->bShowHelp && !Manager->IsPlacing())
 	{
 		const TCHAR* Lines[] = {
+			ForestLanguage::Pick(TEXT("[Shift] Run"), TEXT("[Shift] Courir")),
 			ForestLanguage::Pick(TEXT("[E] Pick up / feed / pet"), TEXT("[E] Ramasser / nourrir / caresser")),
 			ForestLanguage::Pick(TEXT("[F] Tame animal: stay / follow"), TEXT("[F] Animal apprivoisé : reste / suis")),
 			ForestLanguage::Pick(TEXT("[B] Build camp pieces"), TEXT("[B] Construire le camp")),
