@@ -1,4 +1,5 @@
 #include "ForestLife.h"
+#include "ForestSaves.h"
 
 #include "ForestStyle.h"
 #include "ForestBlocks.h"
@@ -248,23 +249,26 @@ namespace
 				.VAlign(VAlign_Top)
 				.Padding(FMargin(0.0f, 22.0f, 0.0f, 0.0f))
 				[
-					SNew(SBorder)
-					.BorderImage(ForestStyle::Badge())
-					.Padding(FMargin(22.0f, 8.0f))
+					SNew(SBox)
+					.Padding(FMargin(22.0f, 4.0f))
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 						[
 							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Italic", 16))
-							.ColorAndOpacity(Cream)
+							.Font(FCoreStyle::GetDefaultFontStyle("Italic", 15))
+							.ColorAndOpacity(FLinearColor(0.98f, 0.95f, 0.88f, 0.9f))
+							.ShadowOffset(FVector2D(0.0f, 1.5f))
+							.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f))
 							.Text_Lambda([Weak]() { return FText::FromString(Weak.IsValid() ? Weak->DateText() : FString()); })
 						]
 						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 						[
 							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 12))
-							.ColorAndOpacity(FLinearColor(0.95f, 0.8f, 0.5f, 1.0f))
+							.Font(FCoreStyle::GetDefaultFontStyle("Italic", 11))
+							.ShadowOffset(FVector2D(0.0f, 1.5f))
+							.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f))
+							.ColorAndOpacity(FLinearColor(0.95f, 0.8f, 0.5f, 0.85f))
 							.Text_Lambda([Weak]() { return FText::FromString(Weak.IsValid() ? Weak->DayText() : FString()); })
 						]
 					]
@@ -1487,7 +1491,7 @@ void UForestLife::UpdateDay()
 
 FString UForestLife::SaveSlot() const
 {
-	return TEXT("ForestLife_") + UGameplayStatics::GetCurrentLevelName(GetWorld(), true);
+	return ForestSaves::Name(TEXT("ForestLife_") + UGameplayStatics::GetCurrentLevelName(GetWorld(), true));
 }
 
 void UForestLife::SaveLife()

@@ -1,4 +1,5 @@
 #include "ForestGameManager.h"
+#include "ForestSaves.h"
 #include "ForestSpirit.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -1036,7 +1037,7 @@ void AForestGameManager::CancelPlacing()
 
 FString AForestGameManager::SaveSlot() const
 {
-	return TEXT("ForestCamp_") + UGameplayStatics::GetCurrentLevelName(this, true);
+	return ForestSaves::Name(TEXT("ForestCamp_") + UGameplayStatics::GetCurrentLevelName(this, true));
 }
 
 void AForestGameManager::SaveCamp()

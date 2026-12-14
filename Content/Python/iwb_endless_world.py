@@ -32,7 +32,8 @@ def ground_material():
             "M_IWB_WorldGround", "/Game/WorldBuilder/Materials", unreal.Material, unreal.MaterialFactoryNew())
     lib.delete_all_material_expressions(material)
     colors = lib.create_material_expression(material, unreal.MaterialExpressionVertexColor, -1300, 200)
-    w._weather_shading(material, colors)
+    # The vertex alpha says how much the season repaints the ground there (ForestEndlessWorld::GroundColor).
+    w._weather_shading(material, colors, season_weight=colors, season_output="A")
     material.set_editor_property("used_with_static_lighting", False)
     w._finish_material(material)
     unreal.EditorAssetLibrary.save_loaded_asset(material, False)

@@ -1,4 +1,5 @@
 #include "ForestSpirit.h"
+#include "ForestSaves.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -82,7 +83,7 @@ namespace
 			}
 		}));
 
-	/** "Life of the forest: 62 %" and the fireflies, under the nights counter. */
+	/** The fireflies, under the nights counter (the life of the forest shows with the gods, UForestGods). */
 	class SForestSpiritLabel : public SCompoundWidget
 	{
 	public:
@@ -103,27 +104,11 @@ namespace
 				.Padding(FMargin(0.0f, 164.0f, 24.0f, 0.0f))
 				[
 					SNew(SBorder)
-					.Visibility_Lambda([Weak]() { return Weak.IsValid() && Weak->ShowsHud() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+					.Visibility(EVisibility::Collapsed)   // the fireflies are shown by the almanac (UForestCorners)
 					.BorderImage(ForestStyle::Badge())
 					.Padding(FMargin(18.0f, 6.0f))
 					[
 						SNew(SVerticalBox)
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						[
-							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
-							.Text_Lambda([Weak]()
-							{
-								const float Health = Weak.IsValid() ? Weak->GetHealth() : 0.0f;
-								return FText::FromString(FOREST_PRINTF(TEXT("Life of the forest: %d %%"), TEXT("Vie de la forêt : %d %%"), FMath::RoundToInt(Health)));
-							})
-							.ColorAndOpacity_Lambda([Weak]()
-							{
-								const float Health = Weak.IsValid() ? Weak->GetHealth() / 100.0f : 0.5f;
-								return FSlateColor(FMath::Lerp(FLinearColor(1.0f, 0.45f, 0.3f), FLinearColor(0.55f, 1.0f, 0.5f), Health));
-							})
-						]
 						+ SVerticalBox::Slot()
 						.AutoHeight()
 						[
@@ -212,7 +197,7 @@ void UForestSpirit::EnsureOverlay()
 
 FString UForestSpirit::SaveSlot() const
 {
-	return FString::Printf(TEXT("ForestSpirit_%s"), *UGameplayStatics::GetCurrentLevelName(this, true));
+	return ForestSaves::Name(FString::Printf(TEXT("ForestSpirit_%s"), *UGameplayStatics::GetCurrentLevelName(this, true)));
 }
 
 void UForestSpirit::SaveSpirit() const

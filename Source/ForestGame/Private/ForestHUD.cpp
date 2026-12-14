@@ -50,44 +50,17 @@ void AForestHUD::DrawHUD()
 	const FLinearColor Dim(0.65f, 0.65f, 0.6f, 1.0f);
 	const FLinearColor Shade(0.02f, 0.03f, 0.02f, 0.55f);
 	const float Pad = 24.0f * UiScale;
-	const float Row = 32.0f * UiScale;
 
 	// Above the animals near the player: their mood and how much they trust you.
 	DrawAnimals(Manager, UiScale);
 
-	// Top left: the basket and the tame counter.
-	// Cooked meals and rarer things only show while the basket holds some.
-	TArray<FName> Items;
-	for (const FName Item : ForestCrafting::Items())
-	{
-		if (ForestCrafting::AlwaysListed(Item) || Manager->Count(Item) > 0)
-		{
-			Items.Add(Item);
-		}
-	}
-	const float BasketHeight = (Items.Num() + (Manager->AnimalsTotal > 0 ? 1 : 0)) * Row + 26.0f * UiScale;
-	DrawPanel(Pad, Pad, 330.0f * UiScale, BasketHeight, Shade);
-	float Y = Pad * 1.45f;
-	for (const FName Item : Items)
-	{
-		const int32 Count = Manager->Count(Item);
-		// "2 mushrooms" without its number: the plural name.
-		FString Name = ForestCrafting::ItemName(Item, 2).RightChop(2);
-		Name[0] = FChar::ToUpper(Name[0]);
-		DrawLine(FString::Printf(TEXT("%s: %d"), *Name, Count), Pad * 1.6f, Y, 1.0f * UiScale, Count > 0 ? Cream : Dim);
-		Y += Row;
-	}
-	if (Manager->AnimalsTotal > 0)
-	{
-		DrawLine(FOREST_PRINTF(TEXT("Animals tamed: %d / %d"), TEXT("Animaux apprivoisés : %d / %d"), Manager->AnimalsTamed, Manager->AnimalsTotal),
-			Pad * 1.6f, Y, 1.0f * UiScale, Manager->bWon ? Leaf : Cream);
-	}
+	// The basket, the clock, the keys, the prompt and the messages: UForestCorners.
 
 	// Left: the build menu.
 	if (Manager->IsBuildMenuOpen())
 	{
 		const TArray<ForestCrafting::FRecipe>& Recipes = ForestCrafting::Recipes();
-		const float MenuY = Pad + BasketHeight + 20.0f * UiScale;
+		const float MenuY = Pad + 260.0f * UiScale;
 		const float LineHeight = 58.0f * UiScale;
 		DrawPanel(Pad, MenuY, 640.0f * UiScale, (Recipes.Num() + 1) * LineHeight + 20.0f * UiScale, Shade);
 		DrawLine(ForestLanguage::Pick(TEXT("BUILD  —  press a number   [B] Close"), TEXT("CONSTRUIRE  —  appuie sur un chiffre   [B] Fermer")),
@@ -103,60 +76,6 @@ void AForestHUD::DrawHUD()
 		}
 	}
 
-	// Bottom centre: what E would do.
-	if (!Manager->Prompt.IsEmpty())
-	{
-		const float PromptY = Canvas->ClipY - 150.0f * UiScale;
-		const FString Text = Manager->Prompt.ToString();
-		float Width = 600.0f * UiScale;
-		if (UFont* Font = GEngine ? GEngine->GetLargeFont() : nullptr)
-		{
-			float Height = 0.0f;
-			GetTextSize(Text, Width, Height, Font, 1.15f * UiScale);
-			Width = FMath::Max(600.0f * UiScale, Width + 60.0f * UiScale);
-		}
-		DrawPanel(Canvas->ClipX * 0.5f - Width * 0.5f, PromptY - 10.0f * UiScale, Width, 52.0f * UiScale, Shade);
-		DrawLine(Text, Canvas->ClipX * 0.5f, PromptY, 1.15f * UiScale, Cream, true);
-	}
-
-	// Bottom right: the keys (H hides them).
-	if (Manager->bShowHelp && !Manager->IsPlacing())
-	{
-		const TCHAR* Lines[] = {
-			ForestLanguage::Pick(TEXT("[Shift] Run"), TEXT("[Shift] Courir")),
-			ForestLanguage::Pick(TEXT("[E] Pick up / feed / pet"), TEXT("[E] Ramasser / nourrir / caresser")),
-			ForestLanguage::Pick(TEXT("[F] Tame animal: stay / follow"), TEXT("[F] Animal apprivoisé : reste / suis")),
-			ForestLanguage::Pick(TEXT("[B] Build camp pieces"), TEXT("[B] Construire le camp")),
-			ForestLanguage::Pick(TEXT("[M] House   [G] Blocks   [T] Craft   [Z] Sleep at home"), TEXT("[M] Maison   [G] Blocs   [T] Fabriquer   [Z] Dormir chez toi")),
-			ForestLanguage::Pick(TEXT("[K] Cook at the fire   [V] Read tracks   [J] Journal"), TEXT("[K] Cuisiner au feu   [V] Lire les traces   [J] Carnet")),
-			ForestLanguage::Pick(TEXT("[H] Hide this help   [F9] New camp"), TEXT("[H] Cacher l'aide   [F9] Nouveau camp")),
-			ForestLanguage::Pick(TEXT("[P] Pause and settings"), TEXT("[P] Pause et options")),
-		};
-		const float HelpWidth = 420.0f * UiScale;
-		const float HelpHeight = (UE_ARRAY_COUNT(Lines) * 26.0f + 18.0f) * UiScale;
-		const float HelpX = Canvas->ClipX - Pad - HelpWidth;
-		const float HelpY = Canvas->ClipY - Pad - HelpHeight;
-		DrawPanel(HelpX, HelpY, HelpWidth, HelpHeight, Shade);
-		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Lines); ++Index)
-		{
-			DrawLine(Lines[Index], HelpX + 16.0f * UiScale, HelpY + (10.0f + Index * 26.0f) * UiScale, 0.8f * UiScale, Cream);
-		}
-	}
-
-	// Top right: the day, the hour and the weather of the living sky.
-	if (const AForestSky* Sky = AForestSky::Get(this))
-	{
-		const FString Clock = Sky->Describe();
-		DrawPanel(Canvas->ClipX - Pad - 360.0f * UiScale, Pad, 360.0f * UiScale, 52.0f * UiScale, Shade);
-		DrawLine(Clock, Canvas->ClipX - Pad - 180.0f * UiScale, Pad * 1.45f, 1.0f * UiScale, Cream, true);
-	}
-
-	// Upper centre: short-lived messages.
-	if (Manager->MessageTimeLeft > 0.0f && !Manager->Message.IsEmpty())
-	{
-		const float Alpha = FMath::Clamp(Manager->MessageTimeLeft / 0.5f, 0.0f, 1.0f);
-		DrawLine(Manager->Message.ToString(), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.18f, 1.3f * UiScale, FLinearColor(Leaf.R, Leaf.G, Leaf.B, Alpha), true);
-	}
 }
 
 void AForestHUD::DrawAnimals(const AForestGameManager* Manager, float UiScale)

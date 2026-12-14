@@ -3,10 +3,13 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/SaveGame.h"
+#include "ForestWonders.h"
 #include "ForestEndlessWorld.generated.h"
 
 class UHierarchicalInstancedStaticMeshComponent;
 class UMaterialInterface;
+class UPointLightComponent;
+class UMaterialParameterCollection;
 class UProceduralMeshComponent;
 class USceneComponent;
 class UStaticMesh;
@@ -85,6 +88,8 @@ UCLASS()
 class FORESTGAME_API AForestEndlessWorld : public AActor
 {
 	GENERATED_BODY()
+	/** The journeys (ForestSaves) ask it to write its save file now. */
+	friend struct FForestSaveFlush;
 
 public:
 	AForestEndlessWorld();
@@ -125,6 +130,13 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Endless World")
 	float WaterLevel = 0.0f;
+
+	/** The world is an island this wide (radius, cm): past it the land sinks into a lake the player cannot cross. */
+	UPROPERTY(EditAnywhere, Category = "Endless World")
+	float WorldRadius = 40000.0f;
+
+	/** The wonder whose water covers this point, or comes within Extra cm of it (glowing pool, acid lake, hot spring). */
+	bool WonderAt(float X, float Y, ForestWonders::FWonder& Out, float Extra = 0.0f) const;
 
 	static constexpr float ChunkSize = 6400.0f;
 	static constexpr int32 Cells = 32;
@@ -193,6 +205,18 @@ private:
 	float GatherAt(const FPlantKind& Kind, float X, float Y) const;
 
 	float RawHeight(float X, float Y) const;
+	/** The ground before the wonders dig their basins. */
+	float BaseHeight(float X, float Y) const;
+	/** The ground at a point once a wonder's basin is dug there (Base: the ground before). */
+	float DigWonder(float X, float Y, float Base) const;
+	/** The wonder of a cell, its water level found from the ground around (cached). */
+	ForestWonders::FWonder WonderOfCell(int32 CX, int32 CY) const;
+	/** Its water, steam and light, in the square holding its middle. */
+	void BuildWonders(const FIntPoint& Key, FChunk& Chunk, UProceduralMeshComponent* Ground);
+	/** Lights brighter at night; acid burns, hot water heals; a word the first time one is seen. */
+	void UpdateWonders(float DeltaSeconds);
+	/** Keeps the player on the island. */
+	void KeepOnIsland();
 	/** The ground before the rivers dig their beds (OutRiver 0..1: how much river runs there). */
 	float DryHeight(float X, float Y, float* OutRiver = nullptr) const;
 	/** The hills, swells and knolls (before the valleys, lakes and rivers): warped noise at every scale. */
@@ -275,4 +299,19 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> GroundMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WaterMaterial;
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> KeepAlive;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> WonderMaterials;
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> SteamMesh;
+
+	mutable TMap<FIntPoint, ForestWonders::FWonder> WonderCache;
+	/** The wonders' lights and their kinds, to brighten them at night. */
+	TArray<TPair<TWeakObjectPtr<UPointLightComponent>, float>> WonderLights;
+	/** Wonders the player has been told about (by their hash). */
+	TSet<uint32> WondersSeen;
+	float WonderTimer = 0.0f;
+	float WonderBurn = 0.0f;
+	float WonderBath = 0.0f;
+	/** The last spot on the island the player stood on (they are brought back there from deep water). */
+	FVector LastIslandSpot = FVector::ZeroVector;
+	float IslandWarned = 0.0f;
+	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> WeatherCollection;
 };

@@ -9,9 +9,12 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/VolumetricCloudComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -71,6 +74,71 @@ namespace
 	{
 		return FMath::FInterpTo(From, To, DeltaSeconds, Speed);
 	}
+
+	/** 0 at From, 1 at To, smooth in between (From may be larger than To). */
+	float Smooth(float From, float To, float X)
+	{
+		const float T = FMath::Clamp((X - From) / (To - From), 0.0f, 1.0f);
+		return T * T * (3.0f - 2.0f * T);
+	}
+
+	/** A repeatable random number in 0..1 for an event (a day, a night) and a purpose. */
+	float Dice(int32 Seed, int32 Event, int32 Salt)
+	{
+		uint32 Hash = uint32(Event) * 2654435761u ^ uint32(Seed) * 2246822519u ^ uint32(Salt) * 3266489917u;
+		Hash ^= Hash >> 15; Hash *= 2246822519u; Hash ^= Hash >> 13; Hash *= 3266489917u; Hash ^= Hash >> 16;
+		return (Hash & 0xFFFFFF) / float(0xFFFFFF);
+	}
+
+	/** Every sunrise and every sunset gets its own sky: how the air scatters the light, the clouds, the colours. */
+	struct FSkyMood
+	{
+		const TCHAR* Name;
+		const TCHAR* French;
+		FLinearColor Glow;        // the colour of the low sun, the horizon, the warm haze
+		float Mie;                // haze in the air: a big soft halo around the sun, deeper reds
+		float Ozone;              // more ozone: purples and deep blues in the twilight
+		float Rayleigh;           // the blue of the sky itself
+		float Cover;              // more (or fewer) clouds to catch the colours
+		float Density;            // thicker or wispier clouds
+		float Haze;               // denser ground haze
+		FLinearColor CloudTint;   // the clouds' own colour
+	};
+
+	const FSkyMood GMoods[] = {
+		{TEXT("Embers"),          TEXT("Braises"),        FLinearColor(1.0f, 0.42f, 0.16f), 2.2f, 1.0f, 1.0f,   0.30f, 1.2f, 1.2f, FLinearColor(1.0f, 0.85f, 0.75f)},
+		{TEXT("Powder rose"),     TEXT("Rose poudré"),    FLinearColor(1.0f, 0.52f, 0.62f), 1.2f, 2.2f, 1.0f,   0.05f, 0.9f, 0.9f, FLinearColor(1.0f, 0.88f, 0.92f)},
+		{TEXT("Clear gold"),      TEXT("Or limpide"),     FLinearColor(1.0f, 0.72f, 0.38f), 0.7f, 1.0f, 0.95f, -0.30f, 1.0f, 0.6f, FLinearColor(1.0f, 0.95f, 0.85f)},
+		{TEXT("Deep violet"),     TEXT("Violet profond"), FLinearColor(0.8f, 0.45f, 0.95f), 1.0f, 3.2f, 1.12f, -0.05f, 0.9f, 0.8f, FLinearColor(0.92f, 0.85f, 1.0f)},
+		{TEXT("Honey haze"),      TEXT("Brume de miel"),  FLinearColor(1.0f, 0.68f, 0.32f), 2.6f, 1.0f, 1.0f,  -0.05f, 0.8f, 1.4f, FLinearColor(1.0f, 0.92f, 0.8f)},
+		{TEXT("Fire and ash"),    TEXT("Feu et cendre"),  FLinearColor(1.0f, 0.32f, 0.12f), 1.6f, 1.3f, 1.0f,   0.45f, 1.6f, 1.1f, FLinearColor(1.0f, 0.8f, 0.7f)},
+		{TEXT("Mother of pearl"), TEXT("Nacre"),          FLinearColor(0.95f, 0.75f, 0.85f), 1.4f, 1.8f, 1.05f, 0.15f, 0.6f, 1.0f, FLinearColor(1.0f, 0.95f, 1.0f)},
+	};
+
+	struct FKey
+	{
+		float At;
+		FLinearColor Value;
+	};
+
+	/** The value at X along keys sorted by At (colours, or numbers in R), eased between keys. */
+	FLinearColor Along(std::initializer_list<FKey> Keys, float X)
+	{
+		const FKey* Previous = Keys.begin();
+		if (X <= Previous->At) return Previous->Value;
+		for (const FKey& Key : Keys)
+		{
+			if (X <= Key.At)
+			{
+				const float T = (X - Previous->At) / FMath::Max(Key.At - Previous->At, 0.001f);
+				return FMath::Lerp(Previous->Value, Key.Value, T * T * (3.0f - 2.0f * T));
+			}
+			Previous = &Key;
+		}
+		return Previous->Value;
+	}
+
+	FLinearColor Grey(float Value) { return FLinearColor(Value, Value, Value); }
 }
 
 AForestSky::AForestSky()
@@ -91,8 +159,23 @@ AForestSky::AForestSky()
 	Stars->SetupAttachment(RootComponent);
 	Stars->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Stars->SetCastShadow(false);
-	// The dome is moved to the camera by its material: never cull it.
+	// The sphere rides on the camera (see UpdateNightSky); its material pushes it out to the sky.
 	Stars->SetBoundsScale(1000.0f);
+
+	auto SkyPiece = [this](const TCHAR* Name, USceneComponent* Parent)
+	{
+		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Component->SetupAttachment(Parent);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetCastShadow(false);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetBoundsScale(1000.0f);
+		return Component;
+	};
+	MilkyWay = SkyPiece(TEXT("MilkyWay"), Stars);
+	Moon = SkyPiece(TEXT("Moon"), RootComponent);
+	Moon->TranslucencySortPriority = 10;
+	Aurora = SkyPiece(TEXT("Aurora"), RootComponent);
 
 	Leaves = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Leaves"));
 	Leaves->SetupAttachment(RootComponent);
@@ -267,6 +350,7 @@ void AForestSky::BeginPlay()
 	RainMaterial = TakeMaterial(RainActor, RainOpacity);
 	SnowMaterial = TakeMaterial(SnowActor, SnowOpacity);
 
+	FindSkyActors();
 	FlashIntensity = FMath::Max(SunIntensity, 3.0f);
 	if (Rainbow && Rainbow->GetStaticMesh())
 	{
@@ -301,6 +385,81 @@ void AForestSky::BeginPlay()
 		Leaves->AddInstance(FTransform(FQuat::Identity, Leaf.Position, FVector(0.001f)), true);
 		Leaves->SetCustomDataValue(Index, 0, FMath::FRand(), true);
 	}
+}
+
+void AForestSky::FindSkyActors()
+{
+	SkySeed = FMath::Rand();
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (!Atmosphere) Atmosphere = It->FindComponentByClass<USkyAtmosphereComponent>();
+		if (!CloudLayer) CloudLayer = It->FindComponentByClass<UVolumetricCloudComponent>();
+	}
+	for (TActorIterator<APostProcessVolume> It(GetWorld()); It; ++It)
+	{
+		if (It->bUnbound)
+		{
+			Grading = *It;
+			break;
+		}
+	}
+	if (Atmosphere)
+	{
+		BaseMie = Atmosphere->MieScatteringScale;
+		BaseRayleigh = Atmosphere->RayleighScatteringScale;
+		BaseOzone = Atmosphere->OtherAbsorptionScale;
+	}
+	if (CloudLayer && CloudLayer->GetMaterial())
+	{
+		UMaterialInterface* Material = CloudLayer->GetMaterial();
+		Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Cloud_GlobalCoverage")), BaseCover);
+		Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Cloud_GlobalDensity")), BaseCloudDensity);
+		Material->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Cloud_AlbedoColor")), BaseCloudAlbedo);
+		CloudMaterial = UMaterialInstanceDynamic::Create(Material, this);
+		CloudLayer->SetMaterial(CloudMaterial);
+	}
+	if (Grading && Grading->Settings.bOverride_AutoExposureMinBrightness)
+	{
+		DayExposure = Grading->Settings.AutoExposureMinBrightness;
+	}
+	Exposure = DayExposure;
+	if (Fog && Fog->GetComponent())
+	{
+		BaseSunGlow = Fog->GetComponent()->DirectionalInscatteringLuminance;
+	}
+	if (Moon && Moon->GetStaticMesh())
+	{
+		MoonMaterial = Moon->CreateAndSetMaterialInstanceDynamic(0);
+	}
+	if (MoonLight)
+	{
+		// The moon is drawn by its own sphere (with its phase), not as a disc by the atmosphere.
+		MoonLight->SetAtmosphereSunDiskColorScale(FLinearColor::Black);
+	}
+}
+
+float AForestSky::GetSunDegrees() const
+{
+	return FMath::Sin((Hour - 6.0f) / 12.0f * PI) * NoonElevation;
+}
+
+float AForestSky::TwilightWeight(float SunDegrees) const
+{
+	// The magic hours: from the golden hour down through sunset to the end of the blue hour.
+	return Smooth(-16.0f, -9.0f, SunDegrees) * Smooth(20.0f, 9.0f, SunDegrees);
+}
+
+int32 AForestSky::MoodIndex() const
+{
+	const int32 Count = UE_ARRAY_COUNT(GMoods);
+	const int32 Event = Day * 2 + (Hour >= 12.0f ? 1 : 0);
+	return FMath::Min(int32(Dice(SkySeed, Event, 1) * Count), Count - 1);
+}
+
+FString AForestSky::GetSkyMood() const
+{
+	const FSkyMood& Mood = GMoods[MoodIndex()];
+	return ForestLanguage::Pick(Mood.Name, Mood.French);
 }
 
 void AForestSky::SetMoment(float AtHour, FName Weather, bool bAfterRain)
@@ -414,7 +573,9 @@ void AForestSky::Tick(float DeltaSeconds)
 	// Time.
 	if (DayMinutes > 0.0f)
 	{
-		Hour += DeltaSeconds * 24.0f / (DayMinutes * 60.0f);
+		// The magic hours last longer (not while sleeping, when time rushes to dawn).
+		const float Pace = DayMinutes >= 2.0f ? FMath::Lerp(1.0f, MagicHourPace, TwilightWeight(GetSunDegrees())) : 1.0f;
+		Hour += DeltaSeconds * 24.0f / (DayMinutes * 60.0f) * Pace;
 		if (Hour >= 24.0f)
 		{
 			Hour -= 24.0f;
@@ -451,6 +612,8 @@ void AForestSky::Tick(float DeltaSeconds)
 	ApplySun(Elevation);
 	UpdateStorm(Step, View);
 	ApplyWeather(DeltaSeconds, Night);
+	UpdateMoods(DeltaSeconds, Elevation * NoonElevation);
+	UpdateNightSky(Elevation * NoonElevation, View);
 	UpdateLeaves(Step, View);
 	UpdateRainbow(View, Elevation);
 	UpdateMist();
@@ -622,25 +785,19 @@ void AForestSky::ApplySun(float Elevation)
 	const float Angle = (Hour - 6.0f) / 12.0f;                 // 0 at sunrise, 1 at sunset
 	const float Yaw = SunriseYaw + Angle * 180.0f;
 	const float Pitch = -Elevation * NoonElevation;              // negative pitch points down: sun above
-	const float Day01 = FMath::Clamp(Elevation * 4.0f, 0.0f, 1.0f);
+	// Below the horizon the sun still lights the sky (twilight) but no longer the
+	// ground; it fades out once the blue hour is over.
+	const float Day01 = Smooth(-17.0f, -10.0f, Elevation * NoonElevation);
 	// Clouds dim the sun, except in a sun shower.
 	const float Shade = 1.0f - (0.8f * Mix.Clouds + 0.15f * Mix.Rain) * (1.0f - Mix.Sunny);
 	if (Sun)
 	{
-		Sun->SetActorRotation(FRotator(FMath::Min(Pitch, 4.0f), Yaw, 0.0f));
+		Sun->SetActorRotation(FRotator(Pitch, Yaw, 0.0f));
 		if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 		{
+			// Its colour is set by UpdateMoods.
 			Light->SetIntensity(SunIntensity * Day01 * Shade);
-			// Low sun is warm, high sun keeps the palette's colour.
-			const FLinearColor Low(1.0f, 0.45f, 0.22f);
-			Light->SetLightColor(FMath::Lerp(Low, SunColor, FMath::Clamp(Elevation * 2.5f, 0.0f, 1.0f)));
 		}
-	}
-	if (MoonLight)
-	{
-		// The moon rides opposite the sun.
-		MoonLight->SetWorldRotation(FRotator(FMath::Min(Elevation * NoonElevation * 0.8f, 4.0f), Yaw + 180.0f, 0.0f));
-		MoonLight->SetIntensity(0.35f * FMath::Clamp(-Elevation * 4.0f, 0.0f, 1.0f) * (1.0f - 0.7f * Mix.Clouds));
 	}
 }
 
@@ -682,20 +839,167 @@ void AForestSky::ApplyWeather(float DeltaSeconds, float Night)
 	Fall(RainActor, RainMaterial, RainOpacity, Mix.Rain * (1.0f - Indoors));
 	Fall(SnowActor, SnowMaterial, SnowOpacity, Mix.Snow * (1.0f - Indoors));
 
-	if (Fog)
+	// The fog's colour and density follow the hour: see UpdateMoods.
+}
+
+void AForestSky::UpdateMoods(float DeltaSeconds, float SunDegrees)
+{
+	const FSkyMood& Mood = GMoods[MoodIndex()];
+	const float Twilight = TwilightWeight(SunDegrees);
+	const float Overcast = Mix.Clouds * (1.0f - Mix.Sunny);
+	// The mood shows fully on a clear or broken sky; a grey lid of clouds hides most of it.
+	const float Strength = Twilight * (1.0f - 0.7f * Overcast);
+	// Each day also has its own air: crisp and deep blue, or milky and soft, more or fewer clouds.
+	const int32 DayEvent = Day * 2 + 7;
+	const float DayHaze = FMath::Lerp(0.7f, 1.5f, Dice(SkySeed, DayEvent, 2));
+	const float DayCover = FMath::Lerp(-0.25f, 0.2f, Dice(SkySeed, DayEvent, 3));
+	const FLinearColor Glow = FMath::Lerp(FLinearColor(1.0f, 0.6f, 0.4f), Mood.Glow, Strength);
+	// How warm the light is: strongest with the sun just above the horizon.
+	const float Golden = Smooth(20.0f, 3.0f, SunDegrees) * Smooth(-5.0f, 0.0f, SunDegrees);
+
+	// The air.  The atmosphere is rebuilt when it changes, so only when it really does.
+	auto Changed = [this](FName Key, float Value)
 	{
-		if (UExponentialHeightFogComponent* Component = Fog->GetComponent())
+		float& Last = LastSet.FindOrAdd(Key, -1.0e9f);
+		if (FMath::Abs(Last - Value) < FMath::Abs(Value) * 0.002f) return false;
+		Last = Value;
+		return true;
+	};
+	if (Atmosphere)
+	{
+		const float Mie = BaseMie * FMath::Lerp(DayHaze, Mood.Mie, Twilight) * (1.0f + 1.5f * Mix.Mist + 0.8f * Mix.Rain);
+		const float Ozone = BaseOzone * FMath::Lerp(1.0f, Mood.Ozone, Twilight);
+		const float Rayleigh = BaseRayleigh * FMath::Lerp(1.0f, Mood.Rayleigh, Twilight);
+		if (Changed(TEXT("Mie"), Mie)) Atmosphere->SetMieScatteringScale(Mie);
+		if (Changed(TEXT("Ozone"), Ozone)) Atmosphere->SetOtherAbsorptionScale(Ozone);
+		if (Changed(TEXT("Rayleigh"), Rayleigh)) Atmosphere->SetRayleighScatteringScale(Rayleigh);
+	}
+
+	// The eye gets used to the dark: the twilight glows instead of going black.
+	float Wanted = DayExposure + Along({
+		{-90.0f, Grey(NightExposure)}, {-16.0f, Grey(NightExposure)}, {-10.0f, Grey(BlueHourExposure)},
+		{-5.0f, Grey(BlueHourExposure + 0.3f)}, {-2.0f, Grey(-2.4f)}, {0.0f, Grey(-1.4f)}, {4.0f, Grey(-0.5f)},
+		{12.0f, Grey(0.0f)}}, SunDegrees).R;
+	Wanted -= 0.6f * Overcast * Smooth(-4.0f, 6.0f, SunDegrees);
+	Exposure = FMath::Abs(Exposure - Wanted) > 3.0f ? Wanted : Approach(Exposure, Wanted, DeltaSeconds, 2.0f);
+	if (Grading)
+	{
+		Grading->Settings.bOverride_AutoExposureMinBrightness = true;
+		Grading->Settings.bOverride_AutoExposureMaxBrightness = true;
+		Grading->Settings.AutoExposureMinBrightness = Exposure;
+		Grading->Settings.AutoExposureMaxBrightness = Exposure;
+	}
+	// A colour meant for the screen becomes a light value for this exposure.
+	const float ToLight = FMath::Pow(2.0f, Exposure - DayExposure);
+
+	// The haze takes the colours of the hour.
+	if (UExponentialHeightFogComponent* Component = Fog ? Fog->GetComponent() : nullptr)
+	{
+		const FLinearColor Lavender(0.15f, 0.11f, 0.21f);
+		const FLinearColor Dark(0.010f, 0.014f, 0.03f);
+		FLinearColor Colour = Along({
+			{-90.0f, Dark}, {-15.0f, Dark}, {-8.0f, FLinearColor(0.02f, 0.025f, 0.055f)},
+			{-4.0f, FMath::Lerp(Lavender, Glow * 0.18f, 0.3f)}, {0.0f, FMath::Lerp(Lavender, Glow * 0.3f, 0.6f)},
+			{6.0f, FMath::Lerp(FogColor * 0.6f, Glow * 0.45f, 0.6f)}, {20.0f, FogColor}}, SunDegrees);
+		// Under clouds the haze turns grey; lightning lights it up for a blink.
+		const float Light = Colour.GetLuminance();
+		Colour = FMath::Lerp(Colour, FLinearColor(Light, Light * 1.03f, Light * 1.12f), Overcast * 0.75f);
+		Colour = FMath::Lerp(Colour, FLinearColor(0.55f, 0.6f, 0.8f), FMath::Clamp(FlashGlow * 0.6f, 0.0f, 1.0f));
+		Component->SetFogInscatteringColor(Colour * ToLight);
+		// The glow around the low sun.
+		const FLinearColor SunGlow = FMath::Lerp(BaseSunGlow, Glow * 1.3f, Golden) * Smooth(-6.0f, -1.0f, SunDegrees) * (1.0f - 0.8f * Overcast);
+		Component->SetDirectionalInscatteringColor(SunGlow * ToLight);
+		Component->SetDirectionalInscatteringExponent(FMath::Lerp(4.0f, 9.0f, Golden));
+		Component->SetFogDensity(FogDensity * (1.0f + 3.0f * Mix.Mist + 1.0f * Mix.Rain + 0.5f * Mix.Clouds) * FMath::Lerp(1.0f, Mood.Haze, Twilight));
+	}
+
+	// The clouds follow the weather, and catch the colours at dusk and dawn.
+	if (CloudMaterial)
+	{
+		const float Storm = FMath::Clamp((Mix.Wind - 0.6f) / 0.4f, 0.0f, 1.0f) * FMath::Clamp(Mix.Rain * 1.2f, 0.0f, 1.0f);
+		const float Cover = BaseCover + FMath::Lerp(-0.05f, 0.6f, Mix.Clouds) + DayCover * (1.0f - Twilight) + Mood.Cover * Twilight * (1.0f - Overcast);
+		CloudMaterial->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), Cover);
+		CloudMaterial->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), BaseCloudDensity * (1.0f + 1.2f * Mix.Rain) * FMath::Lerp(1.0f, Mood.Density, Twilight));
+		CloudMaterial->SetScalarParameterValue(TEXT("StormClouds"), Storm);
+		FLinearColor Albedo = FMath::Lerp(BaseCloudAlbedo, Mood.CloudTint, Twilight * 0.6f) * (1.0f - 0.35f * Mix.Rain);
+		Albedo.A = BaseCloudAlbedo.A;
+		CloudMaterial->SetVectorParameterValue(TEXT("Cloud_AlbedoColor"), Albedo);
+	}
+
+	// The low sun takes the mood's colour (the air already reddens it a little).
+	if (Sun)
+	{
+		if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 		{
-			Component->SetFogDensity(FogDensity * (1.0f + 3.0f * Mix.Mist + 1.0f * Mix.Rain + 0.5f * Mix.Clouds));
-			// Grey under clouds, nearly black at night.
-			const FLinearColor Grey(0.32f, 0.34f, 0.38f);
-			FLinearColor Colour = FMath::Lerp(FogColor, Grey, Mix.Clouds * 0.7f * (1.0f - Mix.Sunny));
-			Colour = FMath::Lerp(Colour, FLinearColor(0.012f, 0.016f, 0.03f), Night);
-			// Lightning lights up the air for a blink.
-			Colour = FMath::Lerp(Colour, FLinearColor(0.55f, 0.6f, 0.8f), FMath::Clamp(FlashGlow * 0.6f, 0.0f, 1.0f));
-			Component->SetFogInscatteringColor(Colour);
+			Light->SetLightColor(FMath::Lerp(SunColor, FMath::Lerp(SunColor, Glow, 0.55f), Golden));
 		}
 	}
+}
+
+void AForestSky::UpdateNightSky(float SunDegrees, const FVector& View)
+{
+	// The first stars come out in the blue hour; clouds passing in front hide them by themselves.
+	const float Starlight = Smooth(-2.5f, -12.0f, SunDegrees) * (1.0f - 0.35f * Mix.Clouds);
+
+	// The sky turns around the celestial pole, 50 degrees up in the north (+X).
+	const FVector Pole = FRotator(50.0f, 0.0f, 0.0f).Vector();
+	const float Turn = (Hour / 24.0f + Day * 0.003f) * 2.0f * PI;
+	const FQuat Turning = FQuat(Pole, -Turn) * FQuat(FRotator(20.0f, 35.0f, 0.0f));
+	if (Stars)
+	{
+		Stars->SetWorldLocationAndRotation(View, Turning);
+		Stars->SetVisibility(Starlight > 0.001f);
+	}
+
+	// The moon: its phases in LunarDays, full on the first night.  It rises later
+	// every day; lit by the sun, its sphere shows the phase by itself.
+	const float Phase = FMath::Frac(((Day - 1) + Hour / 24.0f) / LunarDays + 0.5f);
+	const float MoonHour = Hour - Phase * 24.0f;
+	const float MoonDegrees = FMath::Sin((MoonHour - 6.0f) / 12.0f * PI) * NoonElevation * 0.9f;
+	const FRotator MoonPath(-MoonDegrees, SunriseYaw + (MoonHour - 6.0f) / 12.0f * 180.0f, 0.0f);
+	const float Lit = 0.5f * (1.0f - FMath::Cos(2.0f * PI * Phase));
+	MoonGlow = Lit * Smooth(-2.0f, 4.0f, MoonDegrees);
+	if (MoonLight)
+	{
+		MoonLight->SetWorldRotation(MoonPath);
+		MoonLight->SetIntensity((0.06f + 0.24f * MoonGlow) * (1.0f - 0.7f * Mix.Clouds) * Smooth(0.0f, -8.0f, SunDegrees));
+	}
+	if (Moon)
+	{
+		const float Distance = SkyDistance * 0.9f;
+		Moon->SetWorldLocation(View - MoonPath.Vector() * Distance);
+		Moon->SetWorldScale3D(FVector(Distance * FMath::Tan(FMath::DegreesToRadians(MoonSize * 0.5f))));
+		Moon->SetVisibility(MoonDegrees > -4.0f && Lit > 0.02f);
+		if (MoonMaterial && Sun)
+		{
+			const FVector ToSun = -Sun->GetActorForwardVector();
+			MoonMaterial->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(ToSun.X, ToSun.Y, ToSun.Z, 0.0f));
+			MoonMaterial->SetScalarParameterValue(TEXT("Brightness"), FMath::Lerp(0.9f, 3.5f, Starlight));
+		}
+	}
+
+	// The Milky Way needs a dark, clear, moonless sky, once the blue hour is over.
+	const float Deep = Smooth(-8.0f, -16.0f, SunDegrees);
+	const float Galaxy = Starlight * Deep * (1.0f - 0.8f * MoonGlow) * (1.0f - 0.8f * Mix.Clouds);
+	if (MilkyWay)
+	{
+		MilkyWay->SetVisibility(Galaxy > 0.001f);
+	}
+
+	// Northern lights on some nights only (more often in winter), breathing slowly.
+	const int32 NightEvent = Day + (Hour < 12.0f ? -1 : 0);
+	const float Chance = bWinter ? 0.55f : 0.22f;
+	const float Tonight = Dice(SkySeed, NightEvent, 4) < Chance ? FMath::Lerp(0.5f, 1.2f, Dice(SkySeed, NightEvent, 5)) : 0.0f;
+	const float Lights = Starlight * Deep * Tonight * (1.0f - Mix.Clouds) * (0.65f + 0.35f * FMath::Sin(Time * 0.07f));
+	if (Aurora)
+	{
+		Aurora->SetWorldLocationAndRotation(View, FRotator::ZeroRotator);
+		Aurora->SetVisibility(Lights > 0.001f);
+	}
+
+	SetParameter(TEXT("Starlight"), Starlight);
+	SetParameter(TEXT("MilkyWay"), Galaxy);
+	SetParameter(TEXT("Aurora"), Lights);
 }
 
 void AForestSky::SetParameter(FName Name, float Value)

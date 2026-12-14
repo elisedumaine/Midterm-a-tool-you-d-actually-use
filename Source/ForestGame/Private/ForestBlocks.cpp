@@ -1,4 +1,5 @@
 #include "ForestBlocks.h"
+#include "ForestSaves.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -1042,7 +1043,7 @@ namespace
 {
 	FString SlotFor(const UObject* WorldContext)
 	{
-		return TEXT("ForestBlocks_") + UGameplayStatics::GetCurrentLevelName(WorldContext, true);
+		return ForestSaves::Name(TEXT("ForestBlocks_") + UGameplayStatics::GetCurrentLevelName(WorldContext, true));
 	}
 }
 

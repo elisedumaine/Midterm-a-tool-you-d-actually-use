@@ -9,6 +9,7 @@ class ACharacter;
 class APlayerController;
 class UForestIntroWidget;
 class UForestWakeUp;
+class UPointLightComponent;
 
 /**
  * The opening of the game, filmed like a short poem.
@@ -46,6 +47,8 @@ private:
 
 	void TickTitle(float DeltaSeconds);
 	void TickPortrait(float DeltaSeconds);
+	/** Studio lights on the character while it is being dressed, whatever the hour and the weather. */
+	void UpdatePortraitLights(float DeltaSeconds);
 	void TickAsleep();
 	void TickWaking(float DeltaSeconds);
 	/** Shows a line once, when the clock passes At. */
@@ -99,6 +102,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UForestIntroWidget> IntroWidget;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> TitleCamera;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> PortraitCamera;
+	/** Key (front, to the side), fill (the other side, softer) and rim (behind, outlines the silhouette). */
+	UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> PortraitLights;
+	float PortraitLighting = 0.0f;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> SkyCamera;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> LowCamera;
 };

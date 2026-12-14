@@ -64,6 +64,8 @@ UCLASS()
 class FORESTGAME_API UForestHouse : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
+	/** The journeys (ForestSaves) ask it to write its save file now. */
+	friend struct FForestSaveFlush;
 
 public:
 	virtual void Deinitialize() override;

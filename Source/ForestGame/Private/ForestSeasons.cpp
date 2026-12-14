@@ -9,6 +9,7 @@
 #include "ForestAnimal.h"
 #include "ForestGame.h"
 #include "ForestGameManager.h"
+#include "ForestGods.h"
 #include "ForestLanguage.h"
 #include "ForestSky.h"
 #include "HAL/IConsoleManager.h"
@@ -63,7 +64,7 @@ namespace
 				.Padding(FMargin(0.0f, 84.0f, 24.0f, 0.0f))
 				[
 					SNew(SBorder)
-					.Visibility_Lambda([Weak]() { return Weak.IsValid() && Weak->ShowsLabel() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+					.Visibility(EVisibility::Collapsed)   // shown by the almanac (UForestCorners)
 					.BorderImage(ForestStyle::Badge())
 					.Padding(FMargin(18.0f, 6.0f))
 					[
@@ -275,13 +276,15 @@ void UForestSeasons::Apply(float DeltaSeconds, bool bInstant)
 	if (UMaterialParameterCollection* Collection = Sky->WeatherParameters)
 	{
 		// Older worlds whose collection has no season values simply keep their colours.
+		// An angry god shows on the land too: drought yellows it, a withering forest goes brown.
+		const UForestGods* Gods = UForestGods::Get(World);
 		if (Collection->GetScalarParameterByName(TEXT("Autumn")))
 		{
-			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, TEXT("Autumn"), Autumn);
+			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, TEXT("Autumn"), FMath::Max(Autumn, Gods ? Gods->GetParch() * 0.9f : 0.0f));
 		}
 		if (Collection->GetScalarParameterByName(TEXT("Bare")))
 		{
-			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, TEXT("Bare"), Bare);
+			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, TEXT("Bare"), FMath::Max(Bare, Gods ? Gods->GetWither() : 0.0f));
 		}
 	}
 

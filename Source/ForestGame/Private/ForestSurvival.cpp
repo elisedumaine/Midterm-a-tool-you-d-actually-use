@@ -448,16 +448,20 @@ void UForestSurvival::WakeUp()
 		return;
 	}
 
-	// Wake up by the campfire if there is one, otherwise where the game began.
-	FVector Spot = Player->GetActorLocation();
+	// Wake up by the nearest campfire if there is one (the player's own, or a lit
+	// fire of the island), otherwise where the game began.
+	const FVector Fainted = Player->GetActorLocation();
+	FVector Spot = Fainted;
 	bool bByFire = false;
+	float Nearest = BIG_NUMBER;
 	for (TActorIterator<AForestBuilding> It(GetWorld()); It; ++It)
 	{
-		if (It->GetBuildingType() == TEXT("Campfire"))
+		const float Distance = FVector::Dist2D(Fainted, It->GetActorLocation());
+		if (It->GetBuildingType() == TEXT("Campfire") && Distance < Nearest)
 		{
+			Nearest = Distance;
 			Spot = It->GetActorLocation() + FVector(180.0f, 0.0f, 120.0f);
 			bByFire = true;
-			break;
 		}
 	}
 	AForestEndlessWorld* Endless = AForestEndlessWorld::Get(this);

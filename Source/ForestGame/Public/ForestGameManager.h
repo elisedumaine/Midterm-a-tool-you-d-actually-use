@@ -31,6 +31,8 @@ UCLASS(Blueprintable)
 class FORESTGAME_API AForestGameManager : public AActor
 {
 	GENERATED_BODY()
+	/** The journeys (ForestSaves) ask it to write its save file now. */
+	friend struct FForestSaveFlush;
 
 public:
 	AForestGameManager();

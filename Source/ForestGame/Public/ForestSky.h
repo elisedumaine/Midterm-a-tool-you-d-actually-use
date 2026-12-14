@@ -6,6 +6,9 @@
 
 class ADirectionalLight;
 class AExponentialHeightFog;
+class APostProcessVolume;
+class USkyAtmosphereComponent;
+class UVolumetricCloudComponent;
 class UAudioComponent;
 class UDirectionalLightComponent;
 class UInstancedStaticMeshComponent;
@@ -103,9 +106,45 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sky")
 	TObjectPtr<UDirectionalLightComponent> MoonLight;
 
-	/** A dome of small stars that follows the camera (mesh and material set by the World Builder). */
+	/** A sphere of stars that follows the camera and turns around the celestial pole (lowpoly_sky.py). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sky")
 	TObjectPtr<UStaticMeshComponent> Stars;
+
+	/** The Milky Way, turning with the stars; bright only on dark, clear, moonless nights. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sky")
+	TObjectPtr<UStaticMeshComponent> MilkyWay;
+
+	/** A small sphere lit by the sun: its phases come by themselves. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sky")
+	TObjectPtr<UStaticMeshComponent> Moon;
+
+	/** Northern lights, low over the northern horizon, on some clear nights only. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sky")
+	TObjectPtr<UStaticMeshComponent> Aurora;
+
+	// --- Beautiful skies ------------------------------------------------------
+	/** Time runs this much slower while the sun is near the horizon (golden hour, sunset, blue hour). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float MagicHourPace = 0.35f;
+
+	/** Exposure (EV100) at night and in the deepest blue hour; by day it is the level's own. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods")
+	float NightExposure = -3.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods")
+	float BlueHourExposure = -4.4f;
+
+	/** Days for the moon to go round its phases (full on the first night). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods", meta = (ClampMin = "1"))
+	float LunarDays = 8.0f;
+
+	/** The moon's apparent size, in degrees (the real one is 0.5: a little bigger is prettier). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods")
+	float MoonSize = 2.0f;
+
+	/** How far the stars, the moon and the aurora are drawn: above the clouds, so clouds hide them. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods")
+	float SkyDistance = 2500000.0f;
 
 	// --- Wind ---------------------------------------------------------------
 	/** Where the wind blows to.  The plants' material leans the same way (M_IWB_Tint). */
@@ -162,6 +201,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sky")
 	int32 GetDay() const { return Day; }
 
+	/** A resumed journey goes on from its day. */
+	void SetDay(int32 NewDay) { Day = FMath::Max(1, NewDay); }
+
 	UFUNCTION(BlueprintPure, Category = "Sky")
 	FName GetWeather() const { return Current; }
 
@@ -175,6 +217,18 @@ public:
 	/** Between dusk and dawn. */
 	UFUNCTION(BlueprintPure, Category = "Sky")
 	bool IsNight() const { return Hour < 5.5f || Hour > 20.5f; }
+
+	/** The sun's height above the horizon, in degrees (negative below). */
+	UFUNCTION(BlueprintPure, Category = "Sky")
+	float GetSunDegrees() const;
+
+	/** How much the view is brightened for the dark (EV below the day's; 0 by day, about -4 in the blue hour). */
+	UFUNCTION(BlueprintPure, Category = "Sky")
+	float GetExposure() const { return Exposure - DayExposure; }
+
+	/** The name of tonight's or this morning's sky ("Embers", "Rose", ...), for the curious. */
+	UFUNCTION(BlueprintPure, Category = "Sky")
+	FString GetSkyMood() const;
 
 	/** "Day 2 · 06:40 · Mist" */
 	UFUNCTION(BlueprintPure, Category = "Sky")
@@ -205,6 +259,11 @@ private:
 	void Strike(const FVector& View);
 	void UpdateMist();
 	void UpdateSounds();
+	void FindSkyActors();
+	void UpdateMoods(float DeltaSeconds, float SunDegrees);
+	void UpdateNightSky(float SunDegrees, const FVector& View);
+	float TwilightWeight(float SunDegrees) const;
+	int32 MoodIndex() const;
 
 	float Hour = 17.0f;
 	int32 Day = 1;
@@ -246,6 +305,25 @@ private:
 	float FlashIntensity = 6.0f;
 	float FlashGlow = 0.0f;
 
+	// The beautiful skies: one random seed per game, the scene pieces they drive, their starting values.
+	int32 SkySeed = 0;
+	float DayExposure = 0.0f;
+	float Exposure = 0.0f;
+	float MoonGlow = 0.0f;
+	float BaseMie = 0.004f;
+	float BaseRayleigh = 0.0331f;
+	float BaseOzone = 0.0019f;
+	float BaseCover = -0.2f;
+	float BaseCloudDensity = 0.008f;
+	FLinearColor BaseCloudAlbedo = FLinearColor(0.98f, 0.98f, 0.98f, 0.5f);
+	FLinearColor BaseSunGlow = FLinearColor(0.75f, 0.52f, 0.32f);
+	TMap<FName, float> LastSet;
+
+	UPROPERTY(Transient) TObjectPtr<USkyAtmosphereComponent> Atmosphere;
+	UPROPERTY(Transient) TObjectPtr<UVolumetricCloudComponent> CloudLayer;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloudMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> MoonMaterial;
+	UPROPERTY(Transient) TObjectPtr<APostProcessVolume> Grading;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> RainMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SnowMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> RainbowMaterial;

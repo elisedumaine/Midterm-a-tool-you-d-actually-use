@@ -194,7 +194,7 @@ namespace
 					.BorderBackgroundColor_Lambda([Weak]()
 					{
 						const float Dark = Weak.IsValid() && Weak->ShowsHud() ? Weak->GetDarkness() : 0.0f;
-						return FSlateColor(FLinearColor(0.0f, 0.01f, 0.03f, Dark * 0.5f));
+						return FSlateColor(FLinearColor(0.0f, 0.01f, 0.03f, Dark * 0.22f));
 					})
 				]
 				// Bottom left, above the food bar.

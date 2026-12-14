@@ -1,4 +1,5 @@
 #include "ForestPauseMenu.h"
+#include "ForestSaves.h"
 
 #include "AudioDevice.h"
 #include "Engine/Engine.h"
@@ -269,6 +270,18 @@ TSharedRef<SWidget> UForestPauseWidget::RebuildWidget()
 			.Padding(FMargin(0.0f, 16.0f, 0.0f, 0.0f))
 			[
 				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FMargin(0.0f, 0.0f, 16.0f, 0.0f))
+				[
+					Button(Pick(TEXT("SAVE"), TEXT("SAUVEGARDER")), [Self]() { if (UForestSaves* Saves = Self.IsValid() ? UForestSaves::Get(Self.Get()) : nullptr) { Saves->SaveNow(true); } }, false)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FMargin(0.0f, 0.0f, 16.0f, 0.0f))
+				[
+					Button(Pick(TEXT("JOURNEYS"), TEXT("VOYAGES")), [Self]() { if (UForestSaves* Saves = Self.IsValid() ? UForestSaves::Get(Self.Get()) : nullptr) { Saves->OpenJourneys(false); } }, false)
+				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[

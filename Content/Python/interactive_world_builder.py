@@ -1241,8 +1241,12 @@ def _set_weather_values(snow, wet):
                 pass
 
 
-def _weather_shading(material, base, base_output=""):
-    """Snow settles on every upward face; rain darkens surfaces and makes them shine."""
+def _weather_shading(material, base, base_output="", season_weight=None, season_output=""):
+    """Snow settles on every upward face; rain darkens surfaces and makes them shine.
+
+    season_weight (a node, 0..1): how much the season repaints this surface (the
+    endless ground gives it in its vertex alpha: fallen leaves under the trees,
+    meadows that stay green)."""
     lib = unreal.MaterialEditingLibrary
     collection = _weather_collection()
 
@@ -1271,6 +1275,14 @@ def _weather_shading(material, base, base_output=""):
     dry = node(unreal.MaterialExpressionOneMinus, -380, 560)
     lib.connect_material_expressions(soak, "", dry, "")
     seasoned = _season_colour(material, node, collection, base, base_output)
+    if season_weight is not None:
+        plain = node(unreal.MaterialExpressionComponentMask, -400, 40, r=True, g=True, b=True, a=False)
+        lib.connect_material_expressions(base, base_output, plain, "")
+        partly = node(unreal.MaterialExpressionLinearInterpolate, -320, 100)
+        lib.connect_material_expressions(plain, "", partly, "A")
+        lib.connect_material_expressions(seasoned, "", partly, "B")
+        lib.connect_material_expressions(season_weight, season_output, partly, "Alpha")
+        seasoned = partly
     darkened = node(unreal.MaterialExpressionMultiply, -260, 160)
     lib.connect_material_expressions(seasoned, "", darkened, "A")
     lib.connect_material_expressions(dry, "", darkened, "B")

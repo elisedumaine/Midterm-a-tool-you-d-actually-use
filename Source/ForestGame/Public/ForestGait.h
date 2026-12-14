@@ -44,4 +44,10 @@ private:
 	TWeakObjectPtr<const USkeletalMesh> MeasuredMesh;
 	float Legs = 1.0f;
 	bool bRunning = false;
+	// Leaning into turns and forward when running.
+	FRotator BaseMeshRotation = FRotator::ZeroRotator;
+	bool bHaveBase = false;
+	float LastYaw = 0.0f;
+	float Lean = 0.0f;
+	float Tilt = 0.0f;
 };

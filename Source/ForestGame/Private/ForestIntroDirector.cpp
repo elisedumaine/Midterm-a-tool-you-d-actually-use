@@ -7,6 +7,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -282,6 +283,68 @@ void AForestIntroDirector::TickPortrait(float DeltaSeconds)
 	PortraitCamera->SetActorLocationAndRotation(Location, Look);
 }
 
+void AForestIntroDirector::UpdatePortraitLights(float DeltaSeconds)
+{
+	// Soft in while the character is being dressed, soft out when the story starts.
+	PortraitLighting = FMath::FInterpConstantTo(PortraitLighting, Phase == EPhase::Portrait ? 1.0f : 0.0f, DeltaSeconds, 0.8f);
+	if (PortraitLighting <= 0.0f && PortraitLights.Num() == 0)
+	{
+		return;
+	}
+	if (PortraitLights.Num() == 0)
+	{
+		// Key: warm white, to one side of the camera.  Fill: cool and weaker, the other side.
+		// Rim: behind and above, it draws the outline against a dark sky.
+		const FLinearColor Colours[] = {FLinearColor(1.0f, 0.93f, 0.84f), FLinearColor(0.75f, 0.85f, 1.0f), FLinearColor(1.0f, 0.88f, 0.75f)};
+		for (const FLinearColor& Colour : Colours)
+		{
+			UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
+			Light->SetupAttachment(RootComponent);
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->SetIntensityUnits(ELightUnits::Candelas);
+			Light->SetLightColor(Colour);
+			Light->SetAttenuationRadius(1400.0f);
+			Light->SetSourceRadius(60.0f);
+			Light->SetSoftSourceRadius(120.0f);
+			Light->SetCastShadows(false);
+			Light->SetIntensity(0.0f);
+			Light->RegisterComponent();
+			PortraitLights.Add(Light);
+		}
+	}
+	if (PortraitLighting <= 0.0f || !PortraitCamera || !PlayerCharacter)
+	{
+		for (UPointLightComponent* Light : PortraitLights)
+		{
+			if (Light) Light->DestroyComponent();
+		}
+		PortraitLights.Reset();
+		return;
+	}
+	const FVector Body = PlayerCharacter->GetActorLocation();
+	const FVector Eye = PortraitCamera->GetActorLocation();
+	const FVector Toward = (Body - Eye).GetSafeNormal2D();
+	const FVector Side = FVector::CrossProduct(Toward, FVector::UpVector);
+	const float Distance = FVector::Dist2D(Body, Eye);
+	const FVector Places[] = {
+		Body - Toward * Distance * 0.6f + Side * 260.0f + FVector(0.0f, 0.0f, 170.0f),
+		Body - Toward * Distance * 0.7f - Side * 300.0f + FVector(0.0f, 0.0f, 40.0f),
+		Body + Toward * 230.0f - Side * 90.0f + FVector(0.0f, 0.0f, 200.0f)};
+	// The view is brightened at dusk and at night: the lights follow, so the
+	// character always looks the same, well lit but still part of the hour.
+	const AForestSky* Sky = AForestSky::Get(this);
+	const float Exposure = FMath::Pow(2.0f, Sky ? Sky->GetExposure() : 0.0f);
+	const float Strength[] = {110.0f, 35.0f, 70.0f};
+	for (int32 Index = 0; Index < PortraitLights.Num(); ++Index)
+	{
+		if (UPointLightComponent* Light = PortraitLights[Index])
+		{
+			Light->SetWorldLocation(Places[Index]);
+			Light->SetIntensity(Strength[Index] * Exposure * PortraitLighting);
+		}
+	}
+}
+
 // --- Falling asleep --------------------------------------------------------
 
 void AForestIntroDirector::StartIntro(APlayerController* InPlayerController)
@@ -530,6 +593,7 @@ void AForestIntroDirector::Tick(float DeltaSeconds)
 		return;
 	}
 	Clock += DeltaSeconds;
+	UpdatePortraitLights(DeltaSeconds);
 
 	switch (Phase)
 	{

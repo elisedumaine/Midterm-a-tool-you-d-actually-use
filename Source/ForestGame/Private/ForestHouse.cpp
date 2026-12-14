@@ -1,4 +1,5 @@
 #include "ForestHouse.h"
+#include "ForestSaves.h"
 
 #include "ForestStyle.h"
 #include "ForestEndlessWorld.h"
@@ -1234,7 +1235,7 @@ namespace
 {
 	FString HouseSlot(const UObject* WorldContext)
 	{
-		return TEXT("ForestHouse_") + UGameplayStatics::GetCurrentLevelName(WorldContext, true);
+		return ForestSaves::Name(TEXT("ForestHouse_") + UGameplayStatics::GetCurrentLevelName(WorldContext, true));
 	}
 }
 

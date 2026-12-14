@@ -23,6 +23,10 @@ def find_editor(remote, timeout):
     deadline = time.time() + timeout
     while time.time() < deadline:
         nodes = remote.remote_nodes
+        # Two editors open on the project: UE_NODE=<node_id> picks one.
+        wanted = os.environ.get("UE_NODE")
+        if wanted:
+            nodes = [node for node in nodes if node["node_id"] == wanted]
         if nodes:
             return nodes[0]
         time.sleep(0.2)

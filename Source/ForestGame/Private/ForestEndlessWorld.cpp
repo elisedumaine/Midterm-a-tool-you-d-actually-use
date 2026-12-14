@@ -1,7 +1,10 @@
 #include "ForestEndlessWorld.h"
+#include "ForestSaves.h"
 
 #include "ForestEndlessRelief.h"
 #include "ForestEndlessZones.h"
+#include "ForestSurvival.h"
+#include "ForestWonders.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -26,6 +29,10 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
@@ -223,14 +230,14 @@ float AForestEndlessWorld::Relief(float X, float Y) const
 	const float WX = X + 7000.0f * Fbm(X, Y, 24000.0f, 2, 90);
 	const float WY = Y + 7000.0f * Fbm(X, Y, 24000.0f, 2, 91);
 	// Hilly country and gentle plains, in broad patches.
-	const float Hilly = Smooth(-0.25f, 0.3f, Noise(X, Y, 140000.0f, 94));
+	const float Hilly = Smooth(-0.25f, 0.3f, Noise(X, Y, 50000.0f, 94));
 	// Long swells everywhere.
 	float Height = Fbm(WX, WY, 50000.0f, 4, 92) * 2600.0f;
 	// Hills: soft ridges and spurs (ridged noise, squared so the tops stay round).
 	const float Ridge = 1.0f - FMath::Abs(Fbm(WX, WY, 26000.0f, 3, 93));
 	Height += Ridge * Ridge * FMath::Lerp(600.0f, 3200.0f, Hilly);
 	// Mountains, far apart: long ranges with sharper crests.
-	const float Range = Smooth(0.08f, 0.35f, Fbm(X, Y, 300000.0f, 2, 4));
+	const float Range = Smooth(0.08f, 0.35f, Fbm(X, Y, 90000.0f, 2, 4));
 	const float Crest = 1.0f - FMath::Abs(Fbm(WX, WY, 60000.0f, 4, 97));
 	Height += Range * Crest * Crest * Crest * 9000.0f;
 	// Gentle undulation and small knolls on top of everything.
@@ -262,8 +269,8 @@ float AForestEndlessWorld::Micro(float X, float Y, float River) const
 float AForestEndlessWorld::RiverAt(float X, float Y) const
 {
 	// Rivers run down the middle of the winding valleys, in some parts of the world, never at the start.
-	const float Line = 1.0f - FMath::Abs(Fbm(X, Y, 45000.0f, 3, 13));
-	const float Wet = Smooth(-0.6f, -0.3f, Noise(X, Y, 150000.0f, 14));
+	const float Line = 1.0f - FMath::Abs(Fbm(X, Y, 30000.0f, 3, 13));
+	const float Wet = Smooth(-0.6f, -0.3f, Noise(X, Y, 50000.0f, 14));
 	const float FromStart = FMath::Sqrt(X * X + Y * Y);
 	const float River = Smooth(0.93f, 0.975f, Line) * Wet;
 	// Little streams, a few metres wide and shallow, wind between them almost everywhere.
@@ -276,14 +283,14 @@ float AForestEndlessWorld::RiverAt(float X, float Y) const
 float AForestEndlessWorld::BrookLine(float X, float Y) const
 {
 	const float Line = 1.0f - FMath::Abs(Fbm(X, Y, 8000.0f, 2, 17));
-	return Line * Smooth(-0.5f, -0.2f, Noise(X, Y, 60000.0f, 18));
+	return Line * Smooth(-0.5f, -0.2f, Noise(X, Y, 30000.0f, 18));
 }
 
 float AForestEndlessWorld::StreamLine(float X, float Y) const
 {
 	const float Line = 1.0f - FMath::Abs(Fbm(X, Y, 16000.0f, 2, 15));
 	// Some country is dry: no streams there.
-	return Line * Smooth(-0.55f, -0.25f, Noise(X, Y, 90000.0f, 16));
+	return Line * Smooth(-0.55f, -0.25f, Noise(X, Y, 40000.0f, 16));
 }
 
 float AForestEndlessWorld::PathAt(float X, float Y) const
@@ -294,9 +301,9 @@ float AForestEndlessWorld::PathAt(float X, float Y) const
 
 float AForestEndlessWorld::DryHeight(float X, float Y, float* OutRiver) const
 {
-	const float Land = Fbm(X, Y, 260000.0f, 3, 1);
+	const float Land = Fbm(X, Y, 70000.0f, 3, 1);
 	// Long winding valleys (the rivers run in some of them): the ground softens and sinks there.
-	const float Valley = Smooth(0.8f, 0.96f, 1.0f - FMath::Abs(Fbm(X, Y, 45000.0f, 3, 13)));
+	const float Valley = Smooth(0.8f, 0.96f, 1.0f - FMath::Abs(Fbm(X, Y, 30000.0f, 3, 13)));
 	// The first steps of the journey are a little gentler.
 	const float FromStart = FMath::Sqrt(X * X + Y * Y);
 	const float Quiet = FMath::Lerp(0.5f, 1.0f, Smooth(300.0f, 1500.0f, FromStart));
@@ -310,6 +317,9 @@ float AForestEndlessWorld::DryHeight(float X, float Y, float* OutRiver) const
 	Height -= Smooth(0.97f, 0.996f, BrookLine(X, Y)) * 90.0f;
 	// The lowest land holds lakes.
 	Height -= Smooth(-0.25f, -0.55f, Land) * 1400.0f;
+	// The world is an island: near WorldRadius the land slopes down under a wide lake (a wandering coast).
+	const float Coast = FromStart + 5000.0f * Noise(X, Y, 18000.0f, 41);
+	Height = FMath::Lerp(Height, WaterLevel - 700.0f, Smooth(WorldRadius - 10000.0f, WorldRadius, Coast));
 	if (OutRiver)
 	{
 		*OutRiver = RiverAt(X, Y);
@@ -317,11 +327,86 @@ float AForestEndlessWorld::DryHeight(float X, float Y, float* OutRiver) const
 	return Height;
 }
 
-float AForestEndlessWorld::RawHeight(float X, float Y) const
+float AForestEndlessWorld::BaseHeight(float X, float Y) const
 {
 	float River = 0.0f;
 	const float Dry = DryHeight(X, Y, &River);
 	return Dry - River * 280.0f + Micro(X, Y, River);
+}
+
+float AForestEndlessWorld::RawHeight(float X, float Y) const
+{
+	return DigWonder(X, Y, BaseHeight(X, Y));
+}
+
+// --- Wonders: glowing pools, acid lakes, hot springs (ForestWonders) --------------------
+
+ForestWonders::FWonder AForestEndlessWorld::WonderOfCell(int32 CX, int32 CY) const
+{
+	const FIntPoint Key(CX, CY);
+	if (const ForestWonders::FWonder* Known = WonderCache.Find(Key))
+	{
+		return *Known;
+	}
+	ForestWonders::FWonder Wonder;
+	if (ForestWonders::InCell(CX, CY, Seed, Wonder))
+	{
+		const float X = Wonder.Center.X;
+		const float Y = Wonder.Center.Y;
+		// Not on the island's edge, in a river, on a path or in a marsh.
+		bool bFits = FMath::Sqrt(X * X + Y * Y) < WorldRadius - 13000.0f && RiverAt(X, Y) < 0.05f
+			&& PathAt(X, Y) < 0.2f && ForestZones::MarshWater(X, Y, Seed) < 5.0f;
+		// Its water lies a little under the lowest ground around its shore: it never spills.
+		float Lowest = BIG_NUMBER;
+		float Highest = -BIG_NUMBER;
+		for (int32 Step = 0; Step < 16 && bFits; ++Step)
+		{
+			const float Angle = Step * PI / 8.0f;
+			const float H = BaseHeight(X + FMath::Cos(Angle) * Wonder.Radius * 1.15f, Y + FMath::Sin(Angle) * Wonder.Radius * 1.15f);
+			Lowest = FMath::Min(Lowest, H);
+			Highest = FMath::Max(Highest, H);
+		}
+		// Gentle, dry ground only.
+		Wonder.bValid = bFits && Highest - Lowest < 380.0f && Lowest > WaterLevel + 80.0f;
+		Wonder.Surface = Lowest - 20.0f;
+	}
+	WonderCache.Add(Key, Wonder);
+	return Wonder;
+}
+
+bool AForestEndlessWorld::WonderAt(float X, float Y, ForestWonders::FWonder& Out, float Extra) const
+{
+	const int32 CX = FMath::FloorToInt(X / ForestWonders::CellSize);
+	const int32 CY = FMath::FloorToInt(Y / ForestWonders::CellSize);
+	for (int32 DY = -1; DY <= 1; ++DY)
+	{
+		for (int32 DX = -1; DX <= 1; ++DX)
+		{
+			const ForestWonders::FWonder Wonder = WonderOfCell(CX + DX, CY + DY);
+			if (Wonder.bValid && FVector2D::Distance(FVector2D(X, Y), Wonder.Center) < Wonder.Radius * ForestWonders::ShoreScale(Wonder, X, Y) + Extra)
+			{
+				Out = Wonder;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+float AForestEndlessWorld::DigWonder(float X, float Y, float Base) const
+{
+	ForestWonders::FWonder Wonder;
+	if (!WonderAt(X, Y, Wonder, 600.0f))
+	{
+		return Base;
+	}
+	const float Shore = Wonder.Radius * ForestWonders::ShoreScale(Wonder, X, Y);
+	const float D = FVector2D::Distance(FVector2D(X, Y), Wonder.Center);
+	// A bowl: 30 cm deep at the shore, deepest in the middle; outside, the bank climbs back to the ground.
+	const float Target = D > Shore
+		? Wonder.Surface - 30.0f + (D - Shore) * 0.9f
+		: Wonder.Surface - 30.0f - (Wonder.Depth - 30.0f) * Smooth(Shore, Shore * 0.45f, D);
+	return FMath::Min(Base, Target);
 }
 
 float AForestEndlessWorld::WaterAt(float X, float Y) const
@@ -336,6 +421,11 @@ float AForestEndlessWorld::WaterAt(float X, float Y) const
 	if (Marsh > 25.0f)
 	{
 		Water = FMath::Max(Water, RawHeight(X, Y) + Marsh - 25.0f);
+	}
+	ForestWonders::FWonder Wonder;
+	if (WonderAt(X, Y, Wonder))
+	{
+		Water = FMath::Max(Water, Wonder.Surface);
 	}
 	return Water;
 }
@@ -366,9 +456,9 @@ float AForestEndlessWorld::HeightAt(float X, float Y) const
 AForestEndlessWorld::FRegionMix AForestEndlessWorld::MixAt(float X, float Y, float Height) const
 {
 	FRegionMix Mix;
-	const float Cold = -Noise(X, Y, 300000.0f, 5) + FMath::Max(0.0f, Height - 5500.0f) / 6000.0f;
-	const float Dry = -Noise(X, Y, 240000.0f, 6);
-	const float Fall = Noise(X, Y, 170000.0f, 7);
+	const float Cold = -Noise(X, Y, 60000.0f, 5) + FMath::Max(0.0f, Height - 5500.0f) / 6000.0f;
+	const float Dry = -Noise(X, Y, 48000.0f, 6);
+	const float Fall = Noise(X, Y, 34000.0f, 7);
 
 	const float High = Smooth(7500.0f, 10000.0f, Height);
 	const float Shore = Smooth(WaterLevel + 260.0f, WaterLevel + 50.0f, Height);
@@ -439,9 +529,36 @@ FLinearColor AForestEndlessWorld::GroundColor(float X, float Y, float Height, fl
 	{
 		Color = Color * FMath::Lerp(FLinearColor::White, Tint, 1.0f - Smooth(0.4f, 0.8f, Slope));
 	}
+	// Big sweeps of colour across the island, so no two valleys look alike: emerald, sage,
+	// blue-green moss, olive and honey grass.
+	const float Hue = Noise(X, Y, 15000.0f, 90);
+	const float Hue2 = Noise(X, Y, 8000.0f, 91);
+	if (Height > WaterLevel && Height < 10500.0f)
+	{
+		const FLinearColor Emerald(0.82f, 1.12f, 0.86f), Sage(0.95f, 1.0f, 1.08f), Moss(0.78f, 1.0f, 1.1f), Olive(1.1f, 1.04f, 0.72f);
+		FLinearColor Sweep = FMath::Lerp(Emerald, Olive, Smooth(-0.35f, 0.35f, Hue));
+		Sweep = FMath::Lerp(Sweep, FMath::Lerp(Sage, Moss, Smooth(-0.2f, 0.4f, Hue2)), 0.5f * Smooth(0.0f, 0.45f, FMath::Abs(Hue2)));
+		Color = Color * FMath::Lerp(FLinearColor::White, Sweep, 1.0f - Smooth(0.4f, 0.8f, Slope));
+		// Heather: soft purple patches on the open heights and some meadows.
+		const float Heather = Smooth(0.3f, 0.5f, Noise(X, Y, 7000.0f, 92)) * (Mix.Weights[(int32)EForestRegion::Highlands] + 0.5f * Mix.Weights[(int32)EForestRegion::Meadow]);
+		Color = FMath::Lerp(Color, FLinearColor(0.42f, 0.3f, 0.44f), 0.55f * FMath::Clamp(Heather, 0.0f, 1.0f) * (1.0f - Smooth(0.4f, 0.7f, Slope)));
+	}
 	// Each facet a little lighter or darker: the low-poly sparkle.
-	const float Jitter = 0.93f + 0.14f * (Hash(FMath::FloorToInt(X), FMath::FloorToInt(Y), Seed) & 1023) / 1023.0f;
-	return FLinearColor(Color.R * Jitter, Color.G * Jitter, Color.B * Jitter, 1.0f);
+	const uint32 Facet = Hash(FMath::FloorToInt(X), FMath::FloorToInt(Y), Seed);
+	const float Jitter = 0.93f + 0.14f * (Facet & 1023) / 1023.0f;
+	Color = FLinearColor(Color.R * Jitter, Color.G * Jitter, Color.B * Jitter);
+	// Wild flowers: a few facets of the meadows and glades painted pink, white, yellow or lilac.
+	const float Open = Mix.Weights[(int32)EForestRegion::Meadow] + 0.6f * Zones.Weights[(int32)ForestZones::EZone::Glade];
+	if (Height > WaterLevel && Slope < 0.35f && ((Facet >> 10) & 1023) / 1023.0f < 0.07f * FMath::Clamp(Open, 0.0f, 1.0f) * Smooth(-0.2f, 0.3f, Noise(X, Y, 5000.0f, 93)))
+	{
+		const FLinearColor Flowers[] = {FLinearColor(0.95f, 0.55f, 0.7f), FLinearColor(0.95f, 0.93f, 0.88f), FLinearColor(0.98f, 0.82f, 0.3f), FLinearColor(0.7f, 0.55f, 0.92f)};
+		Color = FMath::Lerp(Color, Flowers[(Facet >> 20) & 3], 0.6f);
+	}
+	// How much the season repaints the ground here (the material reads it from the vertex alpha):
+	// fallen leaves under the woods, meadows and heights that stay mostly green, never all one colour.
+	const float Woods = Mix.Weights[(int32)EForestRegion::Forest] + Mix.Weights[(int32)EForestRegion::Autumn] + 0.6f * Mix.Weights[(int32)EForestRegion::Pines];
+	const float Season = FMath::Clamp(0.12f + 0.5f * Woods + 0.25f * Noise(X, Y, 4500.0f, 94), 0.05f, 0.75f);
+	return FLinearColor(Color.R, Color.G, Color.B, Season);
 }
 
 // --- What grows there ----------------------------------------------------------------------
@@ -722,7 +839,7 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 		{
 			float River = 0.0f;
 			const float Dry = DryHeight(Origin.X + I * Step, Origin.Y + J * Step, &River);
-			const float H = Dry - River * 280.0f + Micro(Origin.X + I * Step, Origin.Y + J * Step, River);
+			const float H = DigWonder(Origin.X + I * Step, Origin.Y + J * Step, Dry - River * 280.0f + Micro(Origin.X + I * Step, Origin.Y + J * Step, River));
 			const int32 Index = J * (Cells + 1) + I;
 			Heights[Index] = H;
 			Rivers[Index] = River;
@@ -862,6 +979,7 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 			}
 		}
 	}
+	BuildWonders(Key, Chunk, Ground);
 	Chunk.Ground = Ground;
 
 	// The ground under a point of this square, from the corner heights (the same facets as the mesh).
@@ -983,6 +1101,12 @@ void AForestEndlessWorld::BuildChunk(const FIntPoint& Key, bool bUrgent)
 				continue;
 			}
 			if (RiverAt(X, Y) > (Kind.bLow ? 0.3f : 0.12f))
+			{
+				continue;
+			}
+			// The wonders' water stays open, their banks bare a little further for trees and rocks.
+			ForestWonders::FWonder Wonder;
+			if (WonderAt(X, Y, Wonder, Kind.bLow ? 60.0f : 280.0f))
 			{
 				continue;
 			}
@@ -1213,7 +1337,7 @@ void AForestEndlessWorld::SpawnPickups(const FIntPoint& Key, FChunk& Chunk, cons
 		Place(ForestCrafting::Wood, Tree + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * Random.FRandRange(150.0f, 350.0f));
 	}
 	// Stones, berry bushes and mushrooms where their region wants them.
-	for (int32 Try = 0; Try < 8; ++Try)
+	for (int32 Try = 0; Try < 12; ++Try)
 	{
 		const FVector Spot(Origin.X + Random.FRand() * ChunkSize, Origin.Y + Random.FRand() * ChunkSize, 0.0f);
 		const float Roll = Random.FRand();
@@ -1225,11 +1349,12 @@ void AForestEndlessWorld::SpawnPickups(const FIntPoint& Key, FChunk& Chunk, cons
 		{
 			if (Roll < Rocky * 0.8f) Place(ForestCrafting::Stone, Spot);
 		}
-		else if (Try < 6)
+		else if (Try < 8)
 		{
-			if (Roll < Fruit * 0.7f) Place(ForestCrafting::Berry, Spot);
+			// Food is never far: some berry bushes grow everywhere, more in the meadows.
+			if (Roll < 0.2f + Fruit * 0.7f) Place(ForestCrafting::Berry, Spot);
 		}
-		else if (Roll < Damp * 0.8f)
+		else if (Roll < 0.15f + Damp * 0.8f)
 		{
 			Place(ForestCrafting::Mushroom, Spot);
 		}
@@ -1436,6 +1561,12 @@ void AForestEndlessWorld::BeginPlay()
 		Lake->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.08f, 0.28f, 0.33f));
 		WaterMaterial = Lake;
 	}
+	for (int32 Kind = 0; Kind < (int32)ForestWonders::EKind::Count; ++Kind)
+	{
+		WonderMaterials.Add(LoadObject<UMaterialInterface>(nullptr, ForestWonders::WaterMaterialPath((ForestWonders::EKind)Kind)));
+	}
+	SteamMesh = LoadObject<UStaticMesh>(nullptr, ForestWonders::SteamMeshPath());
+	WeatherCollection = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/WorldBuilder/Materials/MPC_IWB_Weather.MPC_IWB_Weather"));
 	LoadKinds();
 	// The land under the player first, all at once, so they never fall through.
 	PlacePlayer();
@@ -1466,6 +1597,11 @@ void AForestEndlessWorld::Tick(float DeltaSeconds)
 		CheckCamp();
 	}
 	UpdateStreaming(false);
+	if (bPlayerPlaced)
+	{
+		UpdateWonders(DeltaSeconds);
+		KeepOnIsland();
+	}
 	LifeTimer -= DeltaSeconds;
 	if (LifeTimer <= 0.0f && bPlayerPlaced)
 	{
@@ -1669,7 +1805,13 @@ bool AForestEndlessWorld::PlaceInSite(const FIntPoint& Site, FPlace& Out) const
 		const float Yaw = Random.FRand() * 360.0f;
 		const int32 Pick = Random.RandRange(0, 4);
 		const float H = HeightAt(X, Y);
-		if (H < WaterAt(X, Y) + 80.0f || X * X + Y * Y < FMath::Square(4000.0f))
+		if (H < WaterAt(X, Y) + 80.0f || X * X + Y * Y < FMath::Square(4000.0f) || X * X + Y * Y > FMath::Square(WorldRadius - 12000.0f))
+		{
+			continue;
+		}
+		// Not on the shore of a wonder.
+		ForestWonders::FWonder Wonder;
+		if (WonderAt(X, Y, Wonder, 2200.0f))
 		{
 			continue;
 		}
@@ -2300,7 +2442,7 @@ void AForestEndlessWorld::WatchPickups()
 
 FString AForestEndlessWorld::GatheredSlot() const
 {
-	return FString::Printf(TEXT("ForestEndless_%s_%d"), *UGameplayStatics::GetCurrentLevelName(this, true), Seed);
+	return ForestSaves::Name(FString::Printf(TEXT("ForestEndless_%s_%d"), *UGameplayStatics::GetCurrentLevelName(this, true), Seed));
 }
 
 void AForestEndlessWorld::LoadGathered()
@@ -2341,4 +2483,254 @@ void AForestEndlessWorld::SaveGathered() const
 		}
 	}
 	UGameplayStatics::SaveGameToSlot(Save, GatheredSlot(), 0);
+}
+
+// --- Wonders in the squares ---------------------------------------------------------------
+
+void AForestEndlessWorld::BuildWonders(const FIntPoint& Key, FChunk& Chunk, UProceduralMeshComponent* Ground)
+{
+	using ForestWonders::EKind;
+	constexpr int32 KindCount = (int32)EKind::Count;
+	constexpr int32 Segments = 28;
+	TArray<FVector> Vertices[KindCount];
+	TArray<int32> Faces[KindCount];
+	TArray<FVector> Normals[KindCount];
+	TArray<FVector2D> UVs[KindCount];
+	const FVector2D Min(Key.X * ChunkSize, Key.Y * ChunkSize);
+	const FVector2D Max = Min + FVector2D(ChunkSize, ChunkSize);
+	const float Cell = ForestWonders::CellSize;
+	for (int32 CY = FMath::FloorToInt(Min.Y / Cell); CY <= FMath::FloorToInt(Max.Y / Cell); ++CY)
+	{
+		for (int32 CX = FMath::FloorToInt(Min.X / Cell); CX <= FMath::FloorToInt(Max.X / Cell); ++CX)
+		{
+			const ForestWonders::FWonder Wonder = WonderOfCell(CX, CY);
+			// Each wonder is built by the square holding its middle.
+			if (!Wonder.bValid || Wonder.Center.X < Min.X || Wonder.Center.X >= Max.X || Wonder.Center.Y < Min.Y || Wonder.Center.Y >= Max.Y)
+			{
+				continue;
+			}
+			const int32 K = (int32)Wonder.Kind;
+			const FVector Middle(Wonder.Center.X, Wonder.Center.Y, Wonder.Surface);
+
+			// The water: a fan reaching a little under the banks (UV: 0.5, 0.5 in the middle, the edge on a circle).
+			const int32 First = Vertices[K].Num();
+			Vertices[K].Add(Middle - GetActorLocation());
+			UVs[K].Add(FVector2D(0.5f, 0.5f));
+			for (int32 Step = 0; Step < Segments; ++Step)
+			{
+				const float Angle = Step * 2.0f * PI / Segments;
+				const FVector2D Dir(FMath::Cos(Angle), FMath::Sin(Angle));
+				const FVector2D Edge = Wonder.Center + Dir * Wonder.Radius;
+				const float Reach = Wonder.Radius * ForestWonders::ShoreScale(Wonder, Edge.X, Edge.Y) + 120.0f;
+				Vertices[K].Add(FVector(Wonder.Center + Dir * Reach, Wonder.Surface) - GetActorLocation());
+				UVs[K].Add(FVector2D(0.5f, 0.5f) + Dir * 0.5f);
+			}
+			for (int32 Step = 0; Step < Segments; ++Step)
+			{
+				Faces[K].Append({First, First + 1 + (Step + 1) % Segments, First + 1 + Step});
+			}
+			Normals[K].Init(FVector::UpVector, Vertices[K].Num());
+
+			// Its light, brightened at night by UpdateWonders.
+			UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
+			Light->SetupAttachment(RootComponent);
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->SetWorldLocation(Middle + FVector(0.0f, 0.0f, 160.0f));
+			Light->SetAttenuationRadius(Wonder.Radius * 2.5f + 700.0f);
+			Light->SetLightColor(ForestWonders::LightColor(Wonder.Kind));
+			Light->SetIntensity(0.0f);
+			Light->SetCastShadows(false);
+			Light->RegisterComponent();
+			Chunk.Props.Add(Light);
+			const float Brightest = Wonder.Kind == EKind::GlowPool ? 14000.0f : Wonder.Kind == EKind::AcidLake ? 6000.0f : 2500.0f;
+			WonderLights.Add(TPair<TWeakObjectPtr<UPointLightComponent>, float>(Light, Brightest));
+
+			// Steam: thick columns over a hot spring and from the vents around it, a thin acrid haze over an acid lake.
+			if (!SteamMesh || Wonder.Kind == EKind::GlowPool)
+			{
+				continue;
+			}
+			FRandomStream Random((int32)Wonder.Hash);
+			auto AddSteam = [&](const FVector& Where, float Scale, float Strength, const FLinearColor& Tint)
+			{
+				UStaticMeshComponent* Steam = NewObject<UStaticMeshComponent>(this);
+				Steam->SetupAttachment(RootComponent);
+				Steam->SetStaticMesh(SteamMesh);
+				Steam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Steam->SetCastShadow(false);
+				Steam->SetCanEverAffectNavigation(false);
+				// The puffs are moved by their material, up to 12 m above the mesh.
+				Steam->SetBoundsScale(8.0f);
+				Steam->SetWorldLocation(Where);
+				Steam->SetWorldScale3D(FVector(Scale));
+				Steam->RegisterComponent();
+				if (UMaterialInstanceDynamic* Look = Steam->CreateDynamicMaterialInstance(0))
+				{
+					Look->SetScalarParameterValue(TEXT("Strength"), Strength);
+					Look->SetScalarParameterValue(TEXT("Phase"), Random.FRand());
+					Look->SetVectorParameterValue(TEXT("Tint"), Tint);
+				}
+				Chunk.Props.Add(Steam);
+			};
+			if (Wonder.Kind == EKind::HotSpring)
+			{
+				const FLinearColor White(1.0f, 0.97f, 0.94f);
+				AddSteam(Middle, 1.3f, 1.0f, White);
+				const int32 Vents = Random.RandRange(2, 4);
+				for (int32 Vent = 0; Vent < Vents; ++Vent)
+				{
+					const float Angle = Random.FRand() * 2.0f * PI;
+					const FVector2D Spot = Wonder.Center + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * (Wonder.Radius + Random.FRandRange(250.0f, 700.0f));
+					const FVector Ground3(Spot.X, Spot.Y, HeightAt(Spot.X, Spot.Y));
+					AddSteam(Ground3, Random.FRandRange(0.6f, 1.0f), Random.FRandRange(0.6f, 1.0f), White);
+					// A ring of pale stones around the vent's mouth.
+					AddProp(Chunk, TEXT("/Game/WorldBuilder/Imported/Kenney/rock_smallFlatA.rock_smallFlatA"), Ground3, Random.FRand() * 360.0f, 2.2f, nullptr, 12.0f);
+				}
+			}
+			else
+			{
+				const FLinearColor Acrid(0.8f, 1.0f, 0.55f);
+				for (int32 Puff = 0; Puff < 2; ++Puff)
+				{
+					const float Angle = Random.FRand() * 2.0f * PI;
+					const FVector2D Spot = Wonder.Center + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Wonder.Radius * Random.FRandRange(0.0f, 0.5f);
+					AddSteam(FVector(Spot.X, Spot.Y, Wonder.Surface), Random.FRandRange(1.0f, 1.5f), 0.45f, Acrid);
+				}
+			}
+		}
+	}
+	TArray<FLinearColor> NoColors;
+	TArray<FProcMeshTangent> NoTangents;
+	for (int32 K = 0; K < KindCount; ++K)
+	{
+		if (Vertices[K].IsEmpty())
+		{
+			continue;
+		}
+		Ground->CreateMeshSection_LinearColor(3 + K, Vertices[K], Faces[K], Normals[K], UVs[K], NoColors, NoTangents, false);
+		if (WonderMaterials.IsValidIndex(K) && WonderMaterials[K])
+		{
+			Ground->SetMaterial(3 + K, WonderMaterials[K]);
+		}
+	}
+}
+
+void AForestEndlessWorld::UpdateWonders(float DeltaSeconds)
+{
+	using ForestWonders::EKind;
+	WonderTimer -= DeltaSeconds;
+	if (WonderTimer > 0.0f)
+	{
+		return;
+	}
+	const float Step = 0.25f;
+	WonderTimer = Step;
+
+	// Their lights glow faintly by day, fully at night.
+	const float Night = WeatherCollection ? UKismetMaterialLibrary::GetScalarParameterValue(this, WeatherCollection, TEXT("Night")) : 0.0f;
+	for (int32 Index = WonderLights.Num() - 1; Index >= 0; --Index)
+	{
+		UPointLightComponent* Light = WonderLights[Index].Key.Get();
+		if (!Light)
+		{
+			WonderLights.RemoveAtSwap(Index);
+			continue;
+		}
+		Light->SetIntensity(WonderLights[Index].Value * (0.1f + 0.9f * Night));
+	}
+
+	ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (!Player)
+	{
+		return;
+	}
+	const FVector Where = Player->GetActorLocation();
+	AForestGameManager* Manager = AForestGameManager::Get(this);
+	ForestWonders::FWonder Wonder;
+	// A word the first time the player comes near one.
+	if (WonderAt(Where.X, Where.Y, Wonder, 1500.0f) && !WondersSeen.Contains(Wonder.Hash))
+	{
+		WondersSeen.Add(Wonder.Hash);
+		if (Manager)
+		{
+			Manager->ShowMessage(FText::FromString(ForestWonders::FoundText(Wonder.Kind)), 5.0f);
+		}
+	}
+	// In the water: its ground under the surface and the feet in it.
+	const float Feet = Where.Z - Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const bool bIn = WonderAt(Where.X, Where.Y, Wonder) && HeightAt(Where.X, Where.Y) < Wonder.Surface - 10.0f && Feet < Wonder.Surface + 40.0f;
+	UForestSurvival* Survival = UForestSurvival::Get(this);
+	if (bIn && Wonder.Kind == EKind::AcidLake)
+	{
+		// Acid burns half a heart every second.
+		WonderBurn += Step;
+		if (WonderBurn >= 1.0f)
+		{
+			WonderBurn = 0.0f;
+			if (Survival)
+			{
+				Survival->Hurt(1, nullptr, false);
+			}
+			if (Manager)
+			{
+				Manager->ShowMessage(FText::FromString(ForestLanguage::Pick(TEXT("The acid burns! Get out!"), TEXT("L'acide brûle ! Sors de là !"))), 1.2f);
+			}
+		}
+	}
+	else
+	{
+		// The first burn comes quickly.
+		WonderBurn = 0.75f;
+	}
+	if (bIn && Wonder.Kind == EKind::HotSpring)
+	{
+		// A warm bath gives back half a heart every three seconds.
+		WonderBath += Step;
+		if (WonderBath >= 3.0f)
+		{
+			WonderBath = 0.0f;
+			if (Survival)
+			{
+				Survival->Heal(1);
+			}
+		}
+	}
+	else
+	{
+		WonderBath = 0.0f;
+	}
+}
+
+void AForestEndlessWorld::KeepOnIsland()
+{
+	ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (!Player)
+	{
+		return;
+	}
+	IslandWarned = FMath::Max(0.0f, IslandWarned - GetWorld()->GetDeltaSeconds());
+	const FVector Where = Player->GetActorLocation();
+	const float Coast = Where.Size2D() + 5000.0f * Noise(Where.X, Where.Y, 18000.0f, 41);
+	// Out in the lake around the island, where the water gets deep: back to the last dry spot.
+	if (Coast > WorldRadius - 10000.0f && BaseHeight(Where.X, Where.Y) < WaterLevel - 120.0f)
+	{
+		if (!LastIslandSpot.IsZero())
+		{
+			Player->SetActorLocation(LastIslandSpot, false, nullptr, ETeleportType::TeleportPhysics);
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+		}
+		if (IslandWarned <= 0.0f)
+		{
+			IslandWarned = 6.0f;
+			if (AForestGameManager* Manager = AForestGameManager::Get(this))
+			{
+				Manager->ShowMessage(FText::FromString(ForestLanguage::Pick(TEXT("The water is too deep to go further: this is the edge of the island."), TEXT("L'eau est trop profonde pour aller plus loin : c'est le bord de l'île."))), 3.0f);
+			}
+		}
+		return;
+	}
+	if (Player->GetCharacterMovement()->IsMovingOnGround() && HeightAt(Where.X, Where.Y) > WaterLevel - 50.0f)
+	{
+		LastIslandSpot = Where + FVector(0.0f, 0.0f, 20.0f);
+	}
 }

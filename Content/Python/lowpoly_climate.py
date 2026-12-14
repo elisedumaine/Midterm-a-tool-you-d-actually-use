@@ -24,7 +24,7 @@ STAR_DISTANCE = 180000.0     # cm: the dome's radius around the camera
 EXTRA_PARAMETERS = ("Night", "Clouds", "Wind")
 
 # The World Builder's moods, as an hour of the day.
-START_HOURS = {"Golden hour": 17.6, "Sunset": 18.6, "Day": 13.0, "Blue hour": 19.4, "Night": 23.0}
+START_HOURS = {"Golden hour": 17.4, "Sunset": 18.0, "Day": 13.0, "Blue hour": 18.55, "Night": 23.0}
 START_WEATHER = {"Clear": "Clear", "Rain": "Rain", "Snow": "Snow"}
 
 
@@ -518,7 +518,8 @@ def dress(sky):
     w._get_tint_material()
     import lowpoly_studio
     lowpoly_studio.vertex_color_material()
-    sky.get_editor_property("stars").set_static_mesh(stars_mesh())
+    import lowpoly_sky
+    lowpoly_sky.dress(sky)          # stars, Milky Way, moon, aurora
     sky.get_editor_property("leaves").set_static_mesh(leaf_mesh())
     sky.get_editor_property("rainbow").set_static_mesh(rainbow_mesh())
     sky.get_editor_property("bolt").set_static_mesh(bolt_mesh())

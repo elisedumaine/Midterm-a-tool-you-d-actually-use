@@ -1,4 +1,6 @@
 #include "ForestStartMenu.h"
+#include "ForestGameInstance.h"
+#include "ForestSaves.h"
 
 #include "ForestStyle.h"
 #include "ForestGameInstance.h"
@@ -147,6 +149,49 @@ TSharedRef<SWidget> UForestStartMenu::RebuildWidget()
 					.Justification(ETextJustify::Center)
 				]
 				+ SVerticalBox::Slot().FillHeight(0.22f)[SNew(SSpacer)]
+				// CONTINUE: wake up again where the journey stopped.
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 14.0f))
+				[
+					SNew(SButton)
+					.ButtonStyle(&ForestStyle::Button())
+					.Visibility_Lambda([]() { return UForestSaves::Card(ForestSaves::Active()) ? EVisibility::Visible : EVisibility::Collapsed; })
+					.ContentPadding(FMargin(84.0f, 12.0f))
+					.ButtonColorAndOpacity_Lambda([Self]() { return FLinearColor(0.95f, 0.78f, 0.45f, 0.4f * (Self.IsValid() ? Self->Appear(1.5f) : 0.0f)); })
+					.OnClicked_Lambda([Self]()
+					{
+						if (UForestGameInstance* Game = Self.IsValid() ? Cast<UForestGameInstance>(Self->GetGameInstance()) : nullptr)
+						{
+							Game->ResumeHere();
+						}
+						return FReply::Handled();
+					})
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text_Lambda([]() { return FText::FromString(ForestLanguage::Pick(TEXT("CONTINUE"), TEXT("CONTINUER"))); })
+							.Font(ButtonFont)
+							.ColorAndOpacity_Lambda([Self]() { return FSlateColor(WithAlpha(Cream, (Self.IsValid() ? Self->Appear(1.5f) : 0.0f))); })
+							.ShadowOffset(FVector2D(0.0f, 2.0f))
+							.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f))
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text_Lambda([]() { return FText::FromString(UForestSaves::Verse(ForestSaves::Active())); })
+							.Font(FCoreStyle::GetDefaultFontStyle("Italic", 13))
+							.ColorAndOpacity_Lambda([Self]() { return FSlateColor(WithAlpha(Gold, 0.8f * (Self.IsValid() ? Self->Appear(1.5f) : 0.0f))); })
+						]
+					]
+				]
 				// PLAY: a see-through button that warms up under the mouse.
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -165,6 +210,31 @@ TSharedRef<SWidget> UForestStartMenu::RebuildWidget()
 						.ShadowOffset(FVector2D(0.0f, 2.0f))
 						.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f))
 						.Justification(ETextJustify::Center)
+					]
+				]
+				// JOURNEYS: the three save slots.
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				.Padding(FMargin(0.0f, 14.0f, 0.0f, 0.0f))
+				[
+					SNew(SButton)
+					.ButtonStyle(&ForestStyle::Button())
+					.ContentPadding(FMargin(40.0f, 8.0f))
+					.ButtonColorAndOpacity_Lambda([Self]() { return FLinearColor(0.2f, 0.2f, 0.2f, 0.3f * (Self.IsValid() ? Self->Appear(1.5f) : 0.0f)); })
+					.OnClicked_Lambda([Self]()
+					{
+						if (UForestSaves* Saves = Self.IsValid() ? UForestSaves::Get(Self.Get()) : nullptr)
+						{
+							Saves->OpenJourneys(true);
+						}
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock)
+						.Text_Lambda([]() { return FText::FromString(ForestLanguage::Pick(TEXT("JOURNEYS"), TEXT("VOYAGES"))); })
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
+						.ColorAndOpacity_Lambda([Self]() { return FSlateColor(WithAlpha(Cream, 0.85f * (Self.IsValid() ? Self->Appear(1.5f) : 0.0f))); })
 					]
 				]
 				+ SVerticalBox::Slot()

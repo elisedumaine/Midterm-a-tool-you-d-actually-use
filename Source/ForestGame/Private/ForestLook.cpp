@@ -75,8 +75,15 @@ namespace
 		{TEXT("Average"), TEXT("Moyen")}, {TEXT("Tall and slim"), TEXT("Grand et mince")}, {TEXT("Sturdy"), TEXT("Costaud")},
 		{TEXT("Grandma"), TEXT("Grand-mère")}, {TEXT("Child"), TEXT("Enfant")}, {TEXT("Chibi"), TEXT("Chibi")},
 		{TEXT("Tiny chibi"), TEXT("Hyper chibi")},
+		// The Wanderers (lowpoly_character_q.py): faceted faces, hands floating off the wrists, floating hair.
+		{TEXT("Wanderer"), TEXT("Voyageuse")}, {TEXT("Pear"), TEXT("Voyageuse poire")}, {TEXT("Pebble"), TEXT("Voyageuse galet")},
+		{TEXT("Twig"), TEXT("Voyageuse brindille")}, {TEXT("Bear"), TEXT("Voyageuse ourse")},
+		{TEXT("Wanderer (broad)"), TEXT("Voyageur")}, {TEXT("Pear (broad)"), TEXT("Voyageur poire")}, {TEXT("Pebble (broad)"), TEXT("Voyageur galet")},
+		{TEXT("Twig (broad)"), TEXT("Voyageur brindille")}, {TEXT("Bear (broad)"), TEXT("Voyageur ours")},
 	};
-	const FLookChoice LookHeads[] = {{TEXT("Normal"), TEXT("Normale")}, {TEXT("Big"), TEXT("Grosse")}, {TEXT("Chibi"), TEXT("Chibi")}};
+	/** The first Wanderer in LookBodies: the creator offers only them. */
+	constexpr int32 LookFirstWanderer = 7;
+	const FLookChoice LookHeads[] ={{TEXT("Normal"), TEXT("Normale")}, {TEXT("Big"), TEXT("Grosse")}, {TEXT("Chibi"), TEXT("Chibi")}};
 	const FLookChoice LookHairs[] = {
 		{TEXT("Short"), TEXT("Courts")}, {TEXT("Bob"), TEXT("Carré")}, {TEXT("Long"), TEXT("Longs")}, {TEXT("Ponytail"), TEXT("Queue de cheval")},
 		{TEXT("Bun"), TEXT("Chignon")}, {TEXT("Spiky"), TEXT("En pics")}, {TEXT("Mohawk"), TEXT("Crête")}, {TEXT("Curly"), TEXT("Bouclés")},
@@ -167,6 +174,17 @@ int32 FForestLook::NumChoices(EForestLookPart Part)
 
 FString FForestLook::ChoiceName(EForestLookPart Part, int32 Index)
 {
+	// The Wanderers' hair floats: their haircuts have their own names.
+	if (Part == EForestLookPart::Hair && Load().Get(EForestLookPart::Body) >= 7)
+	{
+		static const FLookChoice WandererHairs[] = {
+			{TEXT("Short"), TEXT("Courts")}, {TEXT("Floating lock"), TEXT("Mèche flottante")}, {TEXT("Floating pigtails"), TEXT("Couettes flottantes")},
+			{TEXT("Floating ponytail"), TEXT("Queue flottante")}, {TEXT("Ponytail and lock"), TEXT("Queue et mèche")}, {TEXT("Two locks"), TEXT("Deux mèches")},
+			{TEXT("Floating crest"), TEXT("Crête flottante")}, {TEXT("Pigtails and lock"), TEXT("Couettes et mèche")}, {TEXT("Bald"), TEXT("Chauve")},
+		};
+		const FLookChoice& Choice = WandererHairs[LookWrap(Index, UE_ARRAY_COUNT(WandererHairs))];
+		return ForestLanguage::Pick(Choice.English, Choice.French);
+	}
 	const TArrayView<const FLookChoice> Choices = LookChoices(Part);
 	const FLookChoice& Choice = Choices[LookWrap(Index, Choices.Num())];
 	return ForestLanguage::Pick(Choice.English, Choice.French);
@@ -174,6 +192,13 @@ FString FForestLook::ChoiceName(EForestLookPart Part, int32 Index)
 
 void FForestLook::Step(EForestLookPart Part, int32 Step)
 {
+	if (Part == EForestLookPart::Body)
+	{
+		// Only the Wanderers are offered now: the first seven silhouettes are the old characters.
+		const int32 Wanderers = NumChoices(Part) - LookFirstWanderer;
+		Values[(int32)Part] = LookFirstWanderer + LookWrap(Values[(int32)Part] - LookFirstWanderer + Step, Wanderers);
+		return;
+	}
 	Values[(int32)Part] = LookWrap(Values[(int32)Part] + Step, NumChoices(Part));
 }
 
@@ -189,6 +214,11 @@ FForestLook FForestLook::Load()
 		{
 			Look.Values[Index] = LookWrap(FCString::Atoi(*Numbers[Index]), NumChoices((EForestLookPart)Index));
 		}
+	}
+	// An old character (saved before the Wanderers) becomes the first Wanderer.
+	if (Look.Values[(int32)EForestLookPart::Body] < LookFirstWanderer)
+	{
+		Look.Values[(int32)EForestLookPart::Body] = LookFirstWanderer;
 	}
 	return Look;
 }
@@ -215,6 +245,7 @@ FForestLook FForestLook::Random()
 	{
 		Look.Values[Index] = FMath::RandHelper(NumChoices((EForestLookPart)Index));
 	}
+	Look.Values[(int32)EForestLookPart::Body] = LookFirstWanderer + FMath::RandHelper(NumChoices(EForestLookPart::Body) - LookFirstWanderer);
 	return Look;
 }
 

@@ -1,4 +1,5 @@
 #include "ForestBonds.h"
+#include "ForestSaves.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Engine/GameViewportClient.h"
@@ -176,7 +177,7 @@ namespace
 				.Padding(FMargin(0.0f, 124.0f, 24.0f, 0.0f))
 				[
 					SNew(SBorder)
-					.Visibility_Lambda([Weak]() { return Weak.IsValid() && Weak->ShowsCounter() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+					.Visibility(EVisibility::Collapsed)   // shown by the almanac (UForestCorners)
 					.BorderImage(ForestStyle::Badge())
 					.Padding(FMargin(18.0f, 6.0f))
 					[
@@ -256,7 +257,7 @@ void UForestBonds::EnsureOverlay()
 
 FString UForestBonds::SaveSlot() const
 {
-	return FString::Printf(TEXT("ForestBonds_%s"), *UGameplayStatics::GetCurrentLevelName(this, true));
+	return ForestSaves::Name(FString::Printf(TEXT("ForestBonds_%s"), *UGameplayStatics::GetCurrentLevelName(this, true)));
 }
 
 void UForestBonds::SaveBonds() const

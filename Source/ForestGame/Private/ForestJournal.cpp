@@ -1,4 +1,5 @@
 #include "ForestJournal.h"
+#include "ForestSaves.h"
 
 #include "ForestStyle.h"
 #include "ForestEndlessWorld.h"
@@ -191,7 +192,7 @@ bool UForestJournal::ShowsHud() const
 
 FString UForestJournal::SaveSlot() const
 {
-	return FString::Printf(TEXT("ForestJournal_%s"), *UGameplayStatics::GetCurrentLevelName(this, true));
+	return ForestSaves::Name(FString::Printf(TEXT("ForestJournal_%s"), *UGameplayStatics::GetCurrentLevelName(this, true)));
 }
 
 void UForestJournal::SaveJournal() const

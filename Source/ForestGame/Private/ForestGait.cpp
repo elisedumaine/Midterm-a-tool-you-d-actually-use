@@ -1,4 +1,5 @@
 #include "ForestGait.h"
+#include "ForestGods.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -12,8 +13,11 @@
 namespace
 {
 	/** The blend space's samples (BS_Idle_Walk_Run): Quinn's walk and jog. */
-	constexpr float WalkSpeed = 300.0f;
-	constexpr float RunSpeed = 600.0f;
+	constexpr float ClipWalk = 300.0f;
+	constexpr float ClipJog = 600.0f;
+	/** How fast the player goes: a brisk walk (between the two clips), a real run with Shift. */
+	constexpr float WalkSpeed = 460.0f;
+	constexpr float RunSpeed = 820.0f;
 	/** Quinn's hip above its ankle, in its reference pose. */
 	constexpr float QuinnLegs = 87.34f;
 	/**
@@ -22,6 +26,9 @@ namespace
 	 */
 	constexpr float StepPower = 0.75f;
 	constexpr float LightFeet = 1.35f;
+	/** A snappy jump, about 3.9 m high (v^2 / 2g), quick to rise and quick to land. */
+	constexpr float JumpSpeed = 1060.0f;
+	constexpr float JumpGravity = 1.45f;
 }
 
 bool UForestGait::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -93,13 +100,47 @@ void UForestGait::Tick(float DeltaSeconds)
 
 	bRunning = Controller->IsInputKeyDown(EKeys::LeftShift) || Controller->IsInputKeyDown(EKeys::RightShift);
 	const UForestHearth* Hearth = UForestHearth::Get(this);
-	const float Boost = Hearth && Hearth->HasLightFeet() ? LightFeet : 1.0f;
+	// Light feet (the hearth) and the Air god's gift.
+	const UForestGods* Gods = UForestGods::Get(this);
+	const float Boost = (Hearth && Hearth->HasLightFeet() ? LightFeet : 1.0f) * (Gods ? Gods->GetSpeedBoost() : 1.0f);
 	Movement->MaxWalkSpeed = (bRunning ? RunSpeed : WalkSpeed) * Boost;
+	// A real jump (about 3 m), a little floaty at the top, steerable in the air.
+	Movement->JumpZVelocity = JumpSpeed;
+	Movement->GravityScale = JumpGravity;
+	Movement->AirControl = 0.7f;
+	// A second jump in the air: out of the deepest hollows.
+	Player->JumpMaxCount = 2;
+	// Smoother turns: the body swings round instead of snapping.
+	Movement->RotationRate = FRotator(0.0f, 420.0f, 0.0f);
+
+	// The body leans into its turns and a little forward when it runs, and settles when it stops.
+	if (!Controller->IsMoveInputIgnored())
+	{
+		if (!bHaveBase)
+		{
+			BaseMeshRotation = Body->GetRelativeRotation();
+			LastYaw = Player->GetActorRotation().Yaw;
+			bHaveBase = true;
+		}
+		const float Step = FMath::Max(DeltaSeconds, 0.001f);
+		const float Yaw = Player->GetActorRotation().Yaw;
+		const float Turning = FMath::FindDeltaAngleDegrees(LastYaw, Yaw) / Step;   // degrees a second
+		LastYaw = Yaw;
+		const float Pace = FMath::Clamp(Player->GetVelocity().Size2D() / RunSpeed, 0.0f, 1.0f);
+		const bool bGround = Movement->IsMovingOnGround();
+		const float WantLean = bGround ? FMath::Clamp(Turning * Pace * 0.035f, -9.0f, 9.0f) : 0.0f;
+		const float WantTilt = bGround ? Pace * (bRunning ? 6.0f : 3.0f) : 0.0f;
+		Lean = FMath::FInterpTo(Lean, WantLean, DeltaSeconds, 6.0f);
+		Tilt = FMath::FInterpTo(Tilt, WantTilt, DeltaSeconds, 4.0f);
+		// Tilted around the feet, in the character's own frame: roll leans into the turn, a negative pitch bows forward.
+		Body->SetRelativeRotation(FRotator(FQuat(FRotator(-Tilt, 0.0f, Lean)) * FQuat(BaseMeshRotation)));
+	}
 
 	// Steps quicken only while walking: idling, waking up and the other clips keep their own pace.
-	const float Moving = FMath::Clamp(Player->GetVelocity().Size2D() / WalkSpeed, 0.0f, 1.0f);
+	const float Moving = FMath::Clamp(Player->GetVelocity().Size2D() / ClipWalk, 0.0f, 1.0f);
 	const bool bOnGround = Movement->IsMovingOnGround();
 	// Past the jog (light feet) the blend space can go no faster: the clip itself must.
-	const float Rate = FMath::Pow(Legs, -StepPower) * (bRunning ? Boost : 1.0f);
+	const float Faster = bRunning ? RunSpeed / ClipJog : 1.0f;
+	const float Rate = FMath::Pow(Legs, -StepPower) * Faster * (bRunning ? Boost : 1.0f);
 	Body->GlobalAnimRateScale = bOnGround ? FMath::Lerp(1.0f, Rate, Moving) : 1.0f;
 }
