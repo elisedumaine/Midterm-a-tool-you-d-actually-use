@@ -239,6 +239,8 @@ private:
 	float Fbm(float X, float Y, float Scale, int32 Octaves, int32 Salt) const;
 
 	void LoadKinds();
+	/** The far mountains all around, across the lake (seen from anywhere on the island, never reached). */
+	void BuildHorizon();
 	void AddKind(const TCHAR* Path, float MinScale, float MaxScale, bool bCollides, const TArray<float>& Density, float SinkCm = 0.0f);
 	UMaterialInterface* Tinted(const FLinearColor& Color, bool bSway);
 	void DressKenney(FPlantKind& Kind, const FLinearColor& Leaves);
@@ -298,6 +300,10 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> GroundMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WaterMaterial;
+	/** The far mountains' paint: their colours lit by the sun's (unlit, so they need no light of their own out there). */
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> HorizonPaint;
+	TWeakObjectPtr<class ADirectionalLight> HorizonSun;
+	void UpdateHorizon();
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> KeepAlive;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> WonderMaterials;
 	UPROPERTY(Transient) TObjectPtr<UStaticMesh> SteamMesh;

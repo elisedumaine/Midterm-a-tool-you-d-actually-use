@@ -19,6 +19,9 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/DirectionalLightComponent.h"
+#include "ForestSky.h"
 #include "ForestGame.h"
 #include "ForestGameManager.h"
 #include "ForestJournal.h"
@@ -36,6 +39,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "EngineUtils.h"
 
 namespace
 {
@@ -1568,6 +1574,7 @@ void AForestEndlessWorld::BeginPlay()
 	SteamMesh = LoadObject<UStaticMesh>(nullptr, ForestWonders::SteamMeshPath());
 	WeatherCollection = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/WorldBuilder/Materials/MPC_IWB_Weather.MPC_IWB_Weather"));
 	LoadKinds();
+	BuildHorizon();
 	// The land under the player first, all at once, so they never fall through.
 	PlacePlayer();
 	const int32 Radius = LoadRadius;
@@ -1576,6 +1583,165 @@ void AForestEndlessWorld::BeginPlay()
 	LoadRadius = Radius;
 	LastCenter = FIntPoint(MAX_int32, MAX_int32);
 	UE_LOG(LogForestGame, Log, TEXT("Endless world: seed %d, %d squares ready."), Seed, Chunks.Num());
+}
+
+void AForestEndlessWorld::BuildHorizon()
+{
+	// Rings of points around the island, from the far shore of the lake up to the
+	// ridges and down behind them; each face flat-shaded like the rest of the world.
+	constexpr int32 Around = 420;
+	constexpr int32 Rows = 14;
+	const float Near = WorldRadius + 55000.0f;
+	const float Far = WorldRadius + 210000.0f;
+	const float Peak = 42000.0f;
+	auto Point = [&](int32 I, int32 J) -> FVector
+	{
+		const float Angle = 2.0f * PI * (I % Around) / Around;
+		const float T = (float)J / Rows;
+		// Ranges and gaps around the island, a ragged crest, valleys between peaks.
+		const FVector2D Dir(FMath::Cos(Angle), FMath::Sin(Angle));
+		// (Noise goes from -1 to 1.)
+		const float Wobble = 0.9f + 0.15f * Noise(Dir.X * 100000.0f, Dir.Y * 100000.0f, 60000.0f, 71);
+		const float Radius = FMath::Lerp(Near, Far, T) * Wobble;
+		const float X = Dir.X * Radius;
+		const float Y = Dir.Y * Radius;
+		const float Range = 0.4f + 0.6f * Smooth(-0.3f, 0.3f, Noise(Dir.X * 100000.0f, Dir.Y * 100000.0f, 45000.0f, 72));
+		const float Crest = 0.35f + 0.45f * (1.0f - FMath::Abs(Noise(X, Y, 26000.0f, 73))) + 0.2f * (1.0f - FMath::Abs(Noise(X, Y, 9000.0f, 75)));
+		const float Rise = FMath::Pow(FMath::Max(0.0f, FMath::Sin(PI * FMath::Min(1.0f, T * 1.15f))), 0.8f);
+		const float Height = J == 0 ? -1500.0f : Peak * Range * Crest * Rise;
+		return FVector(X, Y, WaterLevel + Height);
+	};
+	TArray<FVector> Vertices;
+	TArray<int32> Triangles;
+	TArray<FVector> Normals;
+	TArray<FLinearColor> Colors;
+	TArray<FVector2D> UVs;
+	auto Face = [&](const FVector& A, const FVector& B, const FVector& C)
+	{
+		FVector Normal = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
+		FVector P1 = B;
+		FVector P2 = C;
+		if (Normal.Z > 0.0f)
+		{
+			Swap(P1, P2);
+		}
+		else
+		{
+			Normal = -Normal;
+		}
+		// Forest at the foot, bare rock above, snow on the high faces that look up.
+		const FVector Mid = (A + B + C) / 3.0f;
+		const float Up = FMath::Clamp((Mid.Z - WaterLevel) / Peak, 0.0f, 1.0f);
+		const float Jitter = (Hash((int32)Mid.X, (int32)Mid.Y, 74) % 1000) / 1000.0f;
+		const FLinearColor Forest(0.05f + 0.03f * Jitter, 0.13f + 0.05f * Jitter, 0.06f);
+		const FLinearColor Rock(0.30f + 0.08f * Jitter, 0.30f + 0.07f * Jitter, 0.34f + 0.08f * Jitter);
+		const FLinearColor Snow(0.86f, 0.89f, 0.95f);
+		FLinearColor Color = FMath::Lerp(Forest, Rock, Smooth(0.25f, 0.5f, Up + 0.08f * Jitter));
+		Color = FMath::Lerp(Color, Snow, Smooth(0.62f, 0.76f, Up + 0.1f * Jitter) * Smooth(0.35f, 0.7f, Normal.Z));
+		// The air between: the farther, the bluer and paler (the fog stops before them).
+		const float Away = Smooth(Near, Far, Mid.Size2D());
+		Color = FMath::Lerp(Color, FLinearColor(0.42f, 0.52f, 0.68f), 0.12f + 0.38f * Away);
+		// Their own light and shade, painted in: the faces towards the sky's light are brighter.
+		const float Shade = 0.55f + 0.5f * FMath::Max(0.0f, FVector::DotProduct(Normal, FVector(0.35f, -0.3f, 0.88f).GetSafeNormal()));
+		Color = Color * Shade;
+		Color.A = 0.0f;		// the seasons leave the far mountains as they are
+		for (const FVector& P : {A, P1, P2})
+		{
+			Triangles.Add(Vertices.Num());
+			Vertices.Add(P - GetActorLocation());
+			Normals.Add(Normal);
+			Colors.Add(Color);
+			UVs.Add(FVector2D(P.X / 4000.0f, P.Y / 4000.0f));
+		}
+	};
+	for (int32 J = 0; J < Rows; ++J)
+	{
+		for (int32 I = 0; I < Around; ++I)
+		{
+			const FVector P00 = Point(I, J), P10 = Point(I + 1, J), P01 = Point(I, J + 1), P11 = Point(I + 1, J + 1);
+			if (((I + J) & 1) == 0)
+			{
+				Face(P00, P10, P11);
+				Face(P00, P11, P01);
+			}
+			else
+			{
+				Face(P00, P10, P01);
+				Face(P11, P01, P10);
+			}
+		}
+	}
+	UProceduralMeshComponent* Horizon = NewObject<UProceduralMeshComponent>(this, TEXT("Horizon"));
+	Horizon->SetupAttachment(RootComponent);
+	Horizon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// Far away and huge: no shadows over the island at sunset.
+	Horizon->SetCastShadow(false);
+	Horizon->RegisterComponent();
+	Horizon->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, Colors, TArray<FProcMeshTangent>(), false);
+	// The lake, from the island's shore out under the mountains' feet (the squares
+	// near the player bring their own water over it).
+	TArray<FVector> Water;
+	TArray<int32> WaterFaces;
+	TArray<FVector> WaterUp;
+	TArray<FVector2D> WaterUV;
+	TArray<FLinearColor> WaterColors;
+	// From under the island itself: where the round world bends the far land away, water shows.
+	const float Inner = 1000.0f;
+	const float Outer = Far * 1.2f;
+	const float Level = WaterLevel - 25.0f;
+	for (int32 I = 0; I < Around; ++I)
+	{
+		for (const float Radius : {Inner, Outer})
+		{
+			const float Angle = 2.0f * PI * I / Around;
+			const FVector P(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, Level);
+			Water.Add(P - GetActorLocation());
+			WaterUp.Add(FVector::UpVector);
+			WaterUV.Add(FVector2D(P.X / 4000.0f, P.Y / 4000.0f));
+			// Deep lake blue by the island, paler towards the mountains.
+			WaterColors.Add(Radius == Inner ? FLinearColor(0.07f, 0.22f, 0.28f) : FLinearColor(0.3f, 0.4f, 0.52f));
+		}
+		const int32 A = I * 2, B = A + 1, C = ((I + 1) % Around) * 2, D = C + 1;
+		WaterFaces.Append({A, D, B, A, C, D});
+	}
+	Horizon->CreateMeshSection_LinearColor(1, Water, WaterFaces, WaterUp, WaterUV, WaterColors, TArray<FProcMeshTangent>(), false);
+	if (UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WorldBuilder/Sky/M_IWB_Horizon.M_IWB_Horizon")))
+	{
+		HorizonPaint = UMaterialInstanceDynamic::Create(Paint, this);
+		Horizon->SetMaterial(0, HorizonPaint);
+		Horizon->SetMaterial(1, HorizonPaint);
+		UpdateHorizon();
+	}
+	KeepAlive.Add(Horizon);
+	// The haze stays over the island; the mountains behind it keep their shapes.
+	for (TActorIterator<AExponentialHeightFog> It(GetWorld()); It; ++It)
+	{
+		It->GetComponent()->SetFogCutoffDistance(Near * 0.85f);
+	}
+}
+
+void AForestEndlessWorld::UpdateHorizon()
+{
+	if (!HorizonPaint)
+	{
+		return;
+	}
+	if (!HorizonSun.IsValid())
+	{
+		for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+		{
+			HorizonSun = *It;
+			break;
+		}
+	}
+	const AForestSky* Sky = AForestSky::Get(this);
+	// The sun's colour by day (golden at dusk), a dim blue by night; the night's brighter
+	// exposure is taken back out so the mountains stay dark shapes against the stars.
+	const float Day = Sky ? Smooth(-6.0f, 16.0f, Sky->GetSunDegrees()) : 1.0f;
+	const FLinearColor Sun = HorizonSun.IsValid() ? HorizonSun->GetLightComponent()->GetLightColor() : FLinearColor::White;
+	const FLinearColor Night(0.05f, 0.07f, 0.13f);
+	const float Exposure = Sky ? FMath::Pow(2.0f, Sky->GetExposure()) : 1.0f;
+	HorizonPaint->SetVectorParameterValue(TEXT("Light"), (Sun * (0.8f * Day) + Night * (1.0f - Day)) * Exposure);
 }
 
 void AForestEndlessWorld::EndPlay(const EEndPlayReason::Type Reason)
@@ -1597,6 +1763,7 @@ void AForestEndlessWorld::Tick(float DeltaSeconds)
 		CheckCamp();
 	}
 	UpdateStreaming(false);
+	UpdateHorizon();
 	if (bPlayerPlaced)
 	{
 		UpdateWonders(DeltaSeconds);

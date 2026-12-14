@@ -174,6 +174,9 @@ private:
 	float SaveTimer = 0.0f;
 	float TorchCheck = 0.0f;
 	float SwingTime = -1.0f;
+	/** How the held thing sits in the hand (across the fingers, along the thumb); the swing turns it from there. */
+	FRotator HeldGrip = FRotator::ZeroRotator;
+	bool bHeldInHand = false;
 	float UseCooldown = 0.0f;
 	int32 LastSkyDay = 0;
 	int32 DaysBefore = 0;

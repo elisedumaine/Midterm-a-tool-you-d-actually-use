@@ -820,12 +820,39 @@ void UForestLife::ShowHeld()
 	HeldRoot = NewObject<USceneComponent>(Player);
 	HeldRoot->SetupAttachment(Anchor, Socket);
 	HeldRoot->RegisterComponent();
-	if (Socket.IsNone())
+	bHeldInHand = false;
+	USkeletalMeshComponent* HandMesh = Cast<USkeletalMeshComponent>(Anchor);
+	if (Socket.IsNone() || !HandMesh)
 	{
 		// No hand bone: carry it at the right side.
 		HeldRoot->SetRelativeLocation(FVector(30.0f, 38.0f, -5.0f));
+		HeldRoot->SetUsingAbsoluteRotation(true);
 	}
-	HeldRoot->SetUsingAbsoluteRotation(true);
+	else
+	{
+		// In the palm, gripped like a stick: the fingers wrap around it, it points along the thumb,
+		// and it follows the hand as the arm swings.  Found from the hand's own bones.
+		const FTransform Hand = HandMesh->GetSocketTransform(Socket, RTS_World);
+		auto Local = [&](const TCHAR* Bone, const FVector& Otherwise)
+		{
+			return HandMesh->GetBoneIndex(Bone) != INDEX_NONE ? Hand.InverseTransformPosition(HandMesh->GetSocketLocation(Bone)) : Otherwise;
+		};
+		const FVector Fingers = Local(TEXT("middle_01_r"), FVector(10.0f, 0.0f, 0.0f));
+		const FVector Thumb = Local(TEXT("thumb_02_r"), FVector(4.0f, 0.0f, 5.0f));
+		const FVector Along = Fingers.GetSafeNormal();
+		FVector Grip = (Thumb - Along * FVector::DotProduct(Thumb, Along)).GetSafeNormal();
+		if (Grip.IsNearlyZero())
+		{
+			Grip = FVector::UpVector;
+		}
+		// Carried pointing up at a slant (towards the elbow, out past the thumb), not straight out.
+		const FVector Handle = (Grip - Along * 0.9f).GetSafeNormal();
+		HeldGrip = FRotationMatrix::MakeFromZX(Handle, Along).Rotator();
+		// The middle of the palm, a little towards the thumb, where the fingers close.
+		HeldRoot->SetRelativeLocation(Fingers * 0.7f + Grip * 1.5f);
+		HeldRoot->SetRelativeRotation(HeldGrip);
+		bHeldInHand = true;
+	}
 
 	const AForestGameManager* Manager = AForestGameManager::Get(GetWorld());
 	auto Part = [Player, Manager, Root = HeldRoot.Get()](const TCHAR* Mesh, const FVector& Location, const FRotator& Rotation, const FVector& Scale, UMaterialInterface* Material)
@@ -912,6 +939,12 @@ void UForestLife::UpdateSwing(float DeltaSeconds)
 		{
 			SwingTime = -1.0f;
 		}
+	}
+	if (bHeldInHand)
+	{
+		// The chop tips the thing forward, around the fingers' line, from the grip.
+		HeldRoot->SetRelativeRotation(FRotator(FQuat(HeldGrip) * FQuat(FRotator(0.0f, 0.0f, Chop))));
+		return;
 	}
 	HeldRoot->SetWorldRotation(FRotator(-15.0f + Chop, Player->GetActorRotation().Yaw, 0.0f));
 }

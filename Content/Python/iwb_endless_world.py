@@ -40,6 +40,33 @@ def ground_material():
     return material
 
 
+HORIZON_MATERIAL = "/Game/WorldBuilder/Sky/M_IWB_Horizon"
+
+
+def horizon_material():
+    """The far mountains and lake (AForestEndlessWorld::BuildHorizon): their painted colours lit
+    by the sun's colour (the Light parameter, set each frame), not bent by the round world."""
+    lib = unreal.MaterialEditingLibrary
+    material = unreal.load_asset(HORIZON_MATERIAL)
+    if not material:
+        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            "M_IWB_Horizon", "/Game/WorldBuilder/Sky", unreal.Material, unreal.MaterialFactoryNew())
+    lib.delete_all_material_expressions(material)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    colors = lib.create_material_expression(material, unreal.MaterialExpressionVertexColor, -600, 0)
+    light = lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -600, 200)
+    light.set_editor_property("parameter_name", "Light")
+    light.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    lit = lib.create_material_expression(material, unreal.MaterialExpressionMultiply, -300, 100)
+    lib.connect_material_expressions(colors, "", lit, "A")
+    lib.connect_material_expressions(light, "", lit, "B")
+    lib.connect_material_property(lit, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    material.set_editor_property("used_with_static_lighting", False)
+    lib.recompile_material(material)
+    unreal.EditorAssetLibrary.save_loaded_asset(material, False)
+    return material
+
+
 def copy_level():
     """Step 1: the copy of the level (then restart Unreal on it: switching levels while the
     LowPolyStudio panel is open crashes the editor, its preview holds the old level)."""
