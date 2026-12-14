@@ -11,170 +11,149 @@ Demo video step 2 : https://vimeo.com/1249552660?share=copy&fl=sv&fe=ci
 
 ---
 
-## Research Project 2 — A Living Forest (Dec 2026, in progress)
+## Research Project 2 — A Living Forest (Dec 2026)
 
 The proposal is in
 [Research-Project-2-proposal](https://github.com/elisedumaine/Research-Project-2-proposal).
-The forest the World Builder makes becomes a small survival game: animals with
-needs, building, nights that are dangerous, and a forest that remembers how you
-treat it. I want it to feel different from Minecraft: you don't mine the world,
-you make friends with it.
+The forest the World Builder makes became a small survival game on an island:
+animals with needs, building, dangerous nights, four forest gods to keep happy,
+and a forest that remembers how you treat it. I want it to feel different from
+Minecraft: you don't mine the world, you make friends with it.
 
 ### How a game goes
 
-1. **Title screen** (Whispering Pines, 7 languages), the camera circling above the forest.
-2. **Your character**: body, head, skin, hair and its colour, beard, top, bottom
-   and shoes with their colours, or **Surprise me**. The character is cut from my
-   Houdini generator into pieces (`Content/Python/lowpoly_character_parts.py`,
-   about 220 small meshes) and painted in the game, so every mix works.
-3. **Your world**: season, weather, how round the world is (flat to tiny
-   planet), and how dangerous the nights are. Every change shows at once.
-4. **Waking up**: you fall asleep at sunset and wake up at dawn in the world you made.
+1. **Title screen** (Whispering Pines), the camera circling above the forest.
+   **CONTINUE** wakes you where you stopped; **JOURNEYS** holds three saved games.
+2. **Your character**, one of ten **Wanderers** (see below): silhouette, skin,
+   floating hair and its colour, beard, top, bottom and shoes with their colours,
+   or **Surprise me**.
+3. **Your world**: season, weather, how round the world is, how dangerous the nights are.
+4. **Waking up**: you fall asleep at sunset and wake up at dawn on the island.
 
 ### What there is to do
 
-- **An endless world** (`Lvl_EndlessForest`, the game's start map): the land is
-  made around you while you walk, in 64 m squares, from a seed
-  (`AForestEndlessWorld`). Deep forest, autumn wood, meadows, pine forest,
-  rocky highlands with snow on top, and lakes with their shores blend into each
-  other. The ground rolls naturally (swells, hills with soft ridges, far
-  mountain ranges, winding valleys), rivers run down some valleys, and stone
-  footpaths wind between the hills; trees gather in clumps, groves and great
-  woods with glades between, grass and flowers cover everything. The world is
-  a little round, like a small planet. Each square has its trees, rocks, grass,
-  and its wood, stones, berries
-  and mushrooms to gather; what you picked stays picked until it grows back,
-  even when you walk away and come back, and between sessions. Wild animals of
-  the region roam around you, the birds and sounds follow. About one in every
-  250 m square there is a **special place** (old ruins with a lantern still
-  burning, a stone circle, an ancient giant tree, an abandoned camp, a cairn on
-  the heights), each with a chest; the journal keeps them and their way. A
-  saved game wakes up by your campfire, wherever it is. (The World Builder's
-  island, `Lvl_ThirdPerson`, is still there.)
-- **Gather, craft, build**: wood, stone, berries, mushrooms; a workbench, tools,
-  camp pieces, and blocks on a 1 m grid (log, plank, stone, leaves, glow, door).
+- **The island** (`Lvl_EndlessForest`, `AForestEndlessWorld`): about 800 m
+  across, made from a seed in 64 m squares around you while you walk. Deep
+  forest, autumn wood, meadows, pines, rocky highlands and lake shores blend into
+  each other; rivers and brooks run down the valleys, stone footpaths wind
+  between the hills. The ground changes colour across the island (greens,
+  heather, wildflowers in the meadows; autumn gold stays under the trees).
+  **Wonders** hide in it: glowing pools, acid lakes, steaming hot springs.
+  All around, across the lake, a ring of **low-poly mountains** with snowy peaks
+  closes the horizon (painted and lit by the sun's colour, dark blue at night).
+- **The map**: **Tab** opens the map of the island, drawn from the land itself;
+  a **mini-map** under the basket shows the land around you, north up, with
+  your arrow, the campfires and the shrines you found. Five old **campfires**
+  wait around the island: walk up to one and it lights for good, and from the
+  map you can travel between lit ones.
+- **The four gods of the forest**: Forest, Water, Fire and Air each have a
+  gauge, drawn as four soft lights. Each has a **shrine** with a beam of light
+  somewhere on the island, and **forest spirits** live around them (they
+  replaced the villagers I first planned). Offer them what they love (E). A
+  happy god gives a gift: the Forest's spirits give twice as much food, the
+  Water heals you slowly, the Fire sends an ember that lights the night around
+  you, the Air makes you run faster. An abandoned god brings its
+  **catastrophe**: the forest withers, a drought, a great blaze, a tempest with
+  gusts that throw you about. A poetic line under the gauges says who is
+  waiting and where.
+- **Gather, craft, build**: wood, stone, berries, mushrooms, fibres, resin;
+  pickable things glimmer so you can tell them from scenery. A workbench,
+  tools (branch, spear, axe, torch), camp pieces, a house built piece by piece,
+  and blocks on a 1 m grid. Tools sit in the palm and swing with the arm.
   A house with walls and a roof is "home": you can sleep there and the night
   creatures can't reach you.
 - **Animals with a life**: deer, bunnies, foxes, boars and beavers get hungry,
   sleep, hide from the rain and are shy. Feed them to win their trust. Tame
   animals **help**: the bunny finds berries, the deer brings wood, the boar digs
-  up mushrooms, the beaver gnaws planks, the fox growls when a creature comes
-  (and says from where), and a tame boar or fox can chase one away.
-- **Animals move in**: a roof or a shelter becomes someone's home (a lit house
-  attracts the fox), and residents leave gifts at dawn.
-- **Nights**: red-eyed wolves and boars hunt you; they never enter firelight or
-  glow blocks. Every night survived counts, dawn gives a reward, and a new animal
-  comes to live in the forest every second night.
-- **Themed nights**, announced at dusk: fog, **red moon** (twice the creatures,
-  twice the reward), silent night (no creature, a star falls with a chest),
-  storm. The real calendar plays too: Halloween and the real full moon bring a
-  red moon, Christmas and New Year a silent night.
-- **Life of the forest** (0-100 %): cutting trees and taking wood and stone
-  lowers it; feeding, taming, planting and welcoming residents raise it. A
-  thriving forest pays more and welcomes more animals; a suffering one sends
-  more creatures. At dawn, **flowers grow** where you cared for the forest.
-- **Fireflies and the shop** (U): fireflies are earned by surviving nights,
-  taming and welcoming residents, and buy hats, a scarf, glasses or a backpack,
-  each with its colour.
-- **Seasons** turn every two days (autumn colours, winter snow and hungrier
-  animals), the weather changes by itself, and events happen: lightning,
-  earthquakes that uncover chests, shooting stars.
-- **Music that follows the forest**: title, day, dusk, night, and a danger theme
-  when red eyes are near. **Pause menu** (P): volumes, graphics, language, help.
-- **Light is a resource**: the campfire burns wood (E puts a log on it; it
-  sleeps as embers in the day and burns faster in the rain), lanterns burn one
-  resin a night. A fire out of wood no longer keeps the creatures away. At night,
-  out of the light, the **dark creeps in** and then bites; a torch, a lantern, a
-  glow block or a home keeps it off.
-- **Hunger and cooking**: K by a burning campfire cooks berry skewers, grilled
-  mushrooms or forest soup (they brown on the fire). Cooked meals feed far more
-  than raw food (raw mushrooms can give a tummy ache), soup keeps you warm, and
-  a full stomach grows hearts back twice as fast.
-- **Tracks**: animals leave footprints, night creatures leave red claw marks.
-  V reads the tracks at your feet (whose, how fresh, which way, what it eats);
-  the trail then glows and leads to the animal. At dawn, claw marks show how
-  close the creatures came to the camp.
-- **Animals move and speak in code**: a procedural layer on top of the kit's
-  animations makes the bunny hop, every animal bob as it walks, lean into its
-  turns, tilt with the slope, breathe (slow and deep asleep), jump when
-  startled or happy, shiver when it growls, and turn to watch you. Their
-  voices (squeak, yip, bleat, grunt, growl, munching) are synthesised in code
-  by `Content/Python/iwb_animal_sounds.py`, like the thunder.
-- **Seven silhouettes**, each with its own skeleton: average, tall and slim,
-  sturdy, grandma (short, wide hips, a hunched back), child, chibi and tiny
-  chibi (a head as big as the body). Houdini's `lpk_character_v2` HDA
-  (Low-Poly-Nature-Kit/scripts/build_character_v2.py) builds soft bodies whose
-  limbs bend at the elbows and knees, and clothes that are shells of the body
-  with the same bone weights, so nothing pokes through. Unreal moves the bones
-  of each baked piece to the silhouette's places and keeps those proportions in
-  Quinn's animations (`Content/Python/lowpoly_character_v2.py`,
-  `lowpoly_silhouettes.py`, `ForestCharacterTools`).
-- **Forest journal** (J, arrows turn the pages): diary, animals met / fed /
-  tamed / tracked and their tastes, nights lived, recipes made, and the places
-  found in the endless world with their distance and direction.
+  up mushrooms, the beaver gnaws planks, the fox growls when a creature comes.
+  A roof or a shelter becomes someone's home, and residents leave gifts at dawn.
+- **Nights**: red-eyed creatures hunt you; they never enter firelight. Themed
+  nights (fog, **red moon**, silent night, storm), and the real calendar plays
+  too (Halloween, the real full moon, Christmas). The night glows: swarms of
+  fireflies flashing in waves, glowing moths, animals with a rim of light, and
+  luminous mushrooms and flowers that open at dusk.
+- **Hunger, light and cooking**: the campfire burns wood, lanterns burn resin;
+  out of the light the dark creeps in. K by the fire cooks skewers, grilled
+  mushrooms or soup, which feed far more than raw food.
+- **Tracks** (V), the **journal** (J), **fireflies and the shop** (U), **seasons**
+  that turn every two days, events (lightning, earthquakes, shooting stars) and
+  **music** that follows the forest.
+- **The sky** (`AForestSky`): time passes, the weather changes by itself, and
+  every sunrise and sunset gets its own mood (golden hour, blue hour, many
+  colour moods), then a moon, the Milky Way, auroras and stars at night.
+- **Journeys** (`ForestSaves`): three save slots, each with its day, hour,
+  weather, season, place, camp, animals, gods and campfires. P → SAVE / JOURNEYS.
+- **Movement**: a higher jump and a double jump, a lean into turns, and X climbs
+  you out of a hollow you can't jump out of.
+
+### The Wanderers (characters)
+
+Ten stylized low-poly characters: five silhouettes (Wanderer, Pear, Pebble,
+Twig, Bear) for a woman and a man. They are built in Houdini from Quaternius'
+CC0 base characters and outfits by
+`Low-Poly-Nature-Kit/scripts/build_character_q.py`: a very low-poly faceted
+face, **hands floating a little off the wrists**, and **floating hair** made of
+separate beads (locks, pigtails, ponytails, a crest). The silhouettes reshape
+the flesh around each bone (a wide pear, a round pebble, a thin twig, big bear
+arms). `Content/Python/lowpoly_character_q.py` bakes every piece onto Quinn's
+skeleton with its own bone places, so Quinn's animations fit each body.
 
 ### Keys
 
 | Key | |
 | --- | --- |
-| W A S D, mouse, Space | walk, look, jump |
-| E | pick up, feed, pet, open |
+| W A S D, mouse, Space | walk, look, jump (twice for a double jump) |
+| Shift | run |
+| E | pick up, feed, pet, open, offer to a god |
 | F | a tame animal stays or follows |
-| B | camp pieces (campfire, feeder, shelter...) |
+| Q, left click | switch tool, use it |
+| B / M | camp pieces / build the house |
 | G / T | blocks / craft |
-| Z | sleep at home |
-| C / K | eat / cook at the campfire |
+| K / C | cook at the campfire / eat |
 | V | read the tracks |
 | J, ← → | journal and its pages |
+| Tab | map of the island |
+| Z | sleep at home |
+| X | climb out of a hollow |
 | U | shop |
-| P | pause and settings |
-| H | hide the help |
+| P | pause, settings, save, journeys |
+| H | hide the keys |
 
 For tests and the presentation (console, the ` key): `Forest.Dawn`,
-`Forest.NightTheme RedMoon`, `Forest.Health 90`, `Forest.Fireflies 100`,
-`Forest.Season Autumn`, `Forest.House`, `Forest.MoveIn`, `Forest.Fuel 30`, `Forest.Cook`, `Forest.Shop`.
-In the endless world: `Forest.GoToPlace` (to the nearest place not found yet),
-`Forest.WhereAmI`, `Forest.Seed 1234` (another world on the next Play).
+`Forest.NightTheme RedMoon`, `Forest.Season Autumn`, `Forest.Gods`,
+`Forest.Save`, `Forest.Journeys`, `Forest.Unstuck`, `Forest.Map`,
+`Forest.GoToPlace`, `Forest.WhereAmI`, `Forest.Seed 1234` (another island on the next Play).
 
 ### Changes from the proposal
 
-- **No NavMesh**: the World Builder regenerates the terrain at any time, and a
-  NavMesh would have to be rebuilt after each change (a risk named in the
-  proposal). The animals steer by themselves instead: they look one stride
-  ahead with a line trace and step around trees, rocks and the camp's pieces,
-  and follow the ground with a trace down.
-- **Procedural animation on top of the kit, not instead of it**: the animals
-  keep the kit's skeletal clips (walk, run, eat), and the code adds the hop,
-  bob, lean, slope, breathing, startle and shiver. The head turn became a body
-  turn: aiming one bone needs an Animation Blueprint, which the kit animals
-  don't have.
-- **Five species instead of three** (deer, bunny, fox, boar, beaver).
-- **A bigger map than the proposal**: an endless world made from a seed while
-  you walk, instead of the World Builder's island. The island needed the editor
-  (and its cursor) to change; the endless world needs nothing.
-- **The character was redone after Research Project 1**: the v1 figurine
-  (rigid boxes on Quinn's bones, Research Project 1) is kept as it was; v2
-  adds the silhouettes, soft skinning and shell clothes.
+- **No NavMesh**: the World Builder regenerates the terrain at any time, so the
+  animals steer by themselves (a line trace one stride ahead, a trace down to
+  follow the ground).
+- **Procedural animation on top of the kit's clips** for the animals (hop, bob,
+  lean, slope, breathing, startle, shiver).
+- **Five species instead of three**.
+- **A real island instead of the World Builder's level**: first an endless
+  world, then (Dec 13) a smaller 800 m island, closer to the first versions,
+  with mountains on the horizon. Smaller felt better: less empty walking, more
+  to find.
+- **Gods and spirits** were not in the proposal: walking felt empty and food
+  was hard to find, so the island got four gods with gauges, shrines and
+  spirits instead of human villages.
+- **The characters were redone twice**: rigid boxes (Research Project 1), soft
+  silhouettes (v2), then the Wanderers (v3), because I wanted something
+  stylized, not realistic, with one strange detail (the floating hands and hair).
 
 ### What is tested and what isn't yet
 
-Everything builds, and the title screen, the creative pages, the music, the
-nights counter, newcomers and animals moving in were checked in Play. Not yet
-checked on screen: the colours of every character piece, the shop page, the
-red moon and the flowers. Rain no longer falls inside houses (it fades
-under the player's roofs and its drumming gets softer). Checked in Play on Nov 27:
-fire fuel and refuelling, cooking (the K panel, meals browning and landing in
-the basket), the dark at night, reading and following a trail, the journal
-pages, the claw marks and their report at dawn, the procedural motion of the
-animals (hops, tilt), rain fading inside a house, the red moon, flowers at
-dawn, the character page colours and the shop (its camera now finds a clear
-view of the player). The animal sounds play in code but were not listened to.
-Checked in Play on Nov 29, in the endless world: squares streaming around the
-player (about 4 ms each), regions, lakes, pickups and animals following, the
-five special places and their chests (no doubled chest after a restart),
-gathered pickups still gathered after walking 1 km away and back, the journal's
-places page after a restart, and waking up by a campfire built 700 m from the
-start. Not checked yet: a packaged build starting on the endless world.
+Checked in Play (Nov 27 – Dec 13): the title and creative pages, the nights,
+cooking, tracks, the journal, animals moving in, the red moon, the island
+streaming around the player, the special places and their chests, the gods'
+lights and shrines, saving and continuing a journey, the ten Wanderers from
+every side (whole, nothing see-through), the ground colours, the mini-map, the
+mountains by day and by night, and a tool held in the hand. Not checked yet: a
+packaged build, every catastrophe one by one, and the animal sounds were not
+listened to. Known issues: a journey saved on the big island of before starts
+again at the camp; the faces are a bit pale.
 
 ---
 
