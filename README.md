@@ -14,6 +14,7 @@ how you treat it.
 **Videos:**
 [Midterm, the World Builder (3 min)](https://vimeo.com/1242638803?share=copy&fl=sv&fe=ci) ·
 [Research Project 1, the Low-Poly Nature Kit](https://vimeo.com/1249552660?share=copy&fl=sv&fe=ci)
+[Research Project 2, the final Game](https://vimeo.com/1255568173?share=copy&fl=sv&fe=ci).
 
 **Other repos:**
 [Research-Project-1-proposal](https://github.com/elisedumaine/Research-Project-1-proposal) (Houdini HDAs and build scripts) ·
