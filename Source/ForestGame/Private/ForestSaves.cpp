@@ -493,7 +493,9 @@ void UForestSaves::WriteCard() const
 	Saved->Level = UGameplayStatics::GetCurrentLevelName(World, true);
 	if (const AForestSky* Sky = AForestSky::Get(World))
 	{
-		Saved->Day = Sky->GetDay();
+		// The days of survival (as in the corner), not the sky's count that restarts each Play.
+		const UForestLife* Life = UForestLife::Get(World);
+		Saved->Day = Life ? Life->GetSurvivalDay() : Sky->GetDay();
 		Saved->Hour = Sky->GetHour();
 		Saved->Weather = Sky->GetWeather();
 	}

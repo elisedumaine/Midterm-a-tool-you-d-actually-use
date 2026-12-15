@@ -304,6 +304,7 @@ namespace
 			struct FHelp { const TCHAR* Key; const TCHAR* English; const TCHAR* French; };
 			static const FHelp Helps[] = {
 				{TEXT("Shift"), TEXT("run"), TEXT("courir")},
+				{TEXT("Ctrl"), TEXT("walk slowly"), TEXT("marcher doucement")},
 				{TEXT("Space"), TEXT("jump"), TEXT("sauter")},
 				{TEXT("E"), TEXT("pick up, feed, offer"), TEXT("ramasser, nourrir, offrir")},
 				{TEXT("F"), TEXT("tame animal: stay / follow"), TEXT("animal : reste / suis-moi")},
@@ -347,10 +348,14 @@ namespace
 					[
 						SNew(SBorder).Visibility_Lambda(Shown).BorderImage(Haze()).Padding(FMargin(14.0f, 10.0f, 18.0f, 10.0f))[Basket]
 					]
-					// The mini-map, under the basket.
+					// The mini-map, under the basket; it steps aside for the build menu drawn there (AForestHUD).
 					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(6.0f, 16.0f, 0.0f, 0.0f))
 					[
-						SNew(SBox).Visibility_Lambda(Shown)
+						SNew(SBox).Visibility_Lambda([Shown, Manager]()
+						{
+							const AForestGameManager* M = Manager();
+							return M && M->IsBuildMenuOpen() ? EVisibility::Collapsed : Shown();
+						})
 						[
 							SNew(SForestMinimap).World(WeakWorld)
 						]

@@ -1,4 +1,5 @@
 #include "ForestGods.h"
+#include "ForestGestures.h"
 #include "ForestSaves.h"
 
 #include "ForestBuilding.h"
@@ -1127,6 +1128,10 @@ void UForestGods::Offer(FForestShrine& Shrine)
 		}
 		Manager->AddItem(Offering.Item, -1);
 		Change(Shrine.God, Offering.Gain);
+		if (UForestGestures* Gestures = UForestGestures::Get(this))
+		{
+			Gestures->Play(EForestGesture::Spell);
+		}
 		// Fire and Water do not get along: feeding one cools the other a little.
 		if (Shrine.God == EForestGod::Fire) Change(EForestGod::Water, -1.5f);
 		if (Shrine.God == EForestGod::Water) Change(EForestGod::Fire, -1.5f);
@@ -1286,9 +1291,10 @@ void UForestGods::UpdateGifts(float DeltaSeconds, APawn* Player)
 			}
 		}
 	}
-	// Fire: at night an ember floats by your shoulder and lights the way.
+	// At night an ember floats by your shoulder and lights the way (brighter when Fire is happy).
 	const AForestSky* Sky = AForestSky::Get(this);
-	const bool bEmber = GetMood(EForestGod::Fire) >= 70.0f && Sky && Sky->IsNight();
+	const bool bEmber = Sky && Sky->IsNight();
+	const float EmberPower = GetMood(EForestGod::Fire) >= 70.0f ? 1.0f : 0.5f;
 	if (bEmber && !Ember.IsValid())
 	{
 		FActorSpawnParameters Params;
@@ -1335,7 +1341,7 @@ void UForestGods::UpdateGifts(float DeltaSeconds, APawn* Player)
 		Actor->SetActorLocation(FMath::VInterpTo(Actor->GetActorLocation(), Shoulder, DeltaSeconds, 4.0f));
 		if (UPointLightComponent* Light = EmberLight.Get())
 		{
-			Light->SetIntensity((700.0f + 120.0f * FMath::Sin(Clock * 11.0f)) * FMath::Pow(2.0f, Sky ? Sky->GetExposure() : 0.0f));
+			Light->SetIntensity((700.0f + 120.0f * FMath::Sin(Clock * 11.0f)) * EmberPower * FMath::Pow(2.0f, Sky ? Sky->GetExposure() : 0.0f));
 		}
 	}
 }

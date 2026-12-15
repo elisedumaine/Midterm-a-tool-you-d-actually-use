@@ -2,6 +2,7 @@
 #include "ForestGameManager.h"
 #include "ForestEndlessWorld.h"
 #include "ForestLanguage.h"
+#include "ForestLife.h"
 #include "ForestSaves.h"
 #include "ForestSeasons.h"
 #include "GameFramework/Character.h"
@@ -84,7 +85,7 @@ void UForestGameInstance::ResumeHere()
 		}
 		if (AForestSky* Sky = AForestSky::Get(World))
 		{
-			Sky->SetDay(Saved->Day);
+			// No SetDay: the card keeps the days of survival, which ForestLife already carries over.
 			Sky->SetMoment(Saved->Hour, Saved->Weather, false);
 		}
 		// A place saved on the bigger island of before may now be out in its lake: then the start.
@@ -103,8 +104,10 @@ void UForestGameInstance::ResumeHere()
 	PlayerController->bShowMouseCursor = false;
 	if (AForestGameManager* Manager = AForestGameManager::Get(World))
 	{
+		const UForestLife* Life = UForestLife::Get(World);
+		const int32 Day = Life ? Life->GetSurvivalDay() : Saved ? Saved->Day : 1;
 		Manager->ShowMessage(FText::FromString(Saved
-			? FOREST_PRINTF(TEXT("You open your eyes again.  Day %d of your journey."), TEXT("Tu rouvres les yeux.  Jour %d de ton voyage."), Saved->Day)
+			? FOREST_PRINTF(TEXT("You open your eyes again.  Day %d of your journey."), TEXT("Tu rouvres les yeux.  Jour %d de ton voyage."), Day)
 			: FString(ForestLanguage::Pick(TEXT("You open your eyes again."), TEXT("Tu rouvres les yeux.")))), 6.0f);
 	}
 }

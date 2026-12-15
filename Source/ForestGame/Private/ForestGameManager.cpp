@@ -1,4 +1,5 @@
 #include "ForestGameManager.h"
+#include "ForestGestures.h"
 #include "ForestSaves.h"
 #include "ForestSpirit.h"
 
@@ -675,6 +676,10 @@ void AForestGameManager::Interact()
 	{
 		Pickup->Collect();
 		AddItem(Pickup->Item, Pickup->Amount);
+		if (UForestGestures* Gestures = UForestGestures::Get(this))
+		{
+			Gestures->Play(EForestGesture::PickUp);
+		}
 		// The forest gives back what it is given: wood and stone are dear to it, berries grow back.
 		if (UForestSpirit* Spirit = UForestSpirit::Get(this))
 		{

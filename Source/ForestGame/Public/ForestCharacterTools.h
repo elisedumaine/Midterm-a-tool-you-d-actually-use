@@ -5,6 +5,8 @@
 #include "ForestCharacterTools.generated.h"
 
 class USkeleton;
+class UBlendSpace;
+class UAnimSequence;
 
 /**
  * Helpers for the character silhouettes (Content/Python/lowpoly_character_v2.py).
@@ -29,4 +31,11 @@ public:
 	/** True if the skeleton is already set up for the silhouettes. */
 	UFUNCTION(BlueprintPure, Category = "Forest|Character")
 	static bool UsesMeshProportions(const USkeleton* Skeleton);
+
+	/**
+	 * Editor only (Content/Python/iwb_ual.py): replaces every sample of a blend space and
+	 * rebuilds its triangulation (setting its samples from Python leaves the old one).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Forest|Character")
+	static int32 SetBlendSpaceSamples(UBlendSpace* Space, const TArray<UAnimSequence*>& Animations, const TArray<FVector>& Values);
 };

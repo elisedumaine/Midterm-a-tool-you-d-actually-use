@@ -962,7 +962,7 @@ void AForestSky::UpdateNightSky(float SunDegrees, const FVector& View)
 	if (MoonLight)
 	{
 		MoonLight->SetWorldRotation(MoonPath);
-		MoonLight->SetIntensity((0.06f + 0.24f * MoonGlow) * (1.0f - 0.7f * Mix.Clouds) * Smooth(0.0f, -8.0f, SunDegrees));
+		MoonLight->SetIntensity((0.18f + 0.3f * MoonGlow) * (1.0f - 0.4f * Mix.Clouds) * Smooth(0.0f, -8.0f, SunDegrees));
 	}
 	if (Moon)
 	{

@@ -129,10 +129,10 @@ public:
 
 	/** Exposure (EV100) at night and in the deepest blue hour; by day it is the level's own. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods")
-	float NightExposure = -3.6f;
+	float NightExposure = -4.4f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods")
-	float BlueHourExposure = -4.4f;
+	float BlueHourExposure = -5.0f;
 
 	/** Days for the moon to go round its phases (full on the first night). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sky|Moods", meta = (ClampMin = "1"))

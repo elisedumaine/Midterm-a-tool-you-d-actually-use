@@ -35,4 +35,6 @@ private:
 	float CheckTimer = 0.0f;
 	bool bInHollow = false;
 	bool bTold = false;
+	/** Controls were off (intro, wake-up, sleep): check the spot when they come back. */
+	bool bWaiting = true;
 };

@@ -14,7 +14,7 @@ namespace
 {
 	constexpr float DeepEnough = 450.0f;     // the land around rises this much: a hollow
 	constexpr float WanderRadius = 900.0f;   // staying within this circle counts as stuck
-	constexpr float TellAfter = 12.0f;       // seconds stuck before the hint
+	constexpr float TellAfter = 5.0f;        // seconds stuck before the hint
 
 	FAutoConsoleCommandWithWorld GUnstuckCommand(
 		TEXT("Forest.Unstuck"),
@@ -75,9 +75,21 @@ void UForestRescue::Tick(float DeltaSeconds)
 	APawn* Player = Controller ? Controller->GetPawn() : nullptr;
 	if (!Player || Controller->IsMoveInputIgnored())
 	{
+		bWaiting = true;
 		return;
 	}
 	const FVector Spot = Player->GetActorLocation();
+	// Just woke up (a new game, a saved one, after sleep or a faint): never at the bottom of a hollow.
+	if (bWaiting)
+	{
+		bWaiting = false;
+		const float Depth = HollowDepth(Spot);
+		UE_LOG(LogTemp, Display, TEXT("Rescue: woke up %.0f cm deep in the land"), Depth);
+		if (Depth > DeepEnough * 0.8f && ClimbOut())
+		{
+			return;
+		}
+	}
 	CheckTimer -= DeltaSeconds;
 	if (CheckTimer <= 0.0f)
 	{

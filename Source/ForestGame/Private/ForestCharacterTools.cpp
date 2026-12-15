@@ -1,6 +1,8 @@
 #include "ForestCharacterTools.h"
 
 #include "Animation/Skeleton.h"
+#include "Animation/BlendSpace.h"
+#include "Animation/AnimSequence.h"
 #include "ForestGame.h"
 
 namespace
@@ -58,4 +60,34 @@ bool UForestCharacterTools::UsesMeshProportions(const USkeleton* Skeleton)
 		}
 	}
 	return true;
+}
+
+int32 UForestCharacterTools::SetBlendSpaceSamples(UBlendSpace* Space, const TArray<UAnimSequence*>& Animations, const TArray<FVector>& Values)
+{
+#if WITH_EDITOR
+	if (!Space || Animations.Num() != Values.Num())
+	{
+		return 0;
+	}
+	Space->Modify();
+	for (int32 Index = Space->GetNumberOfBlendSamples() - 1; Index >= 0; --Index)
+	{
+		Space->DeleteSample(Index);
+	}
+	int32 Added = 0;
+	for (int32 Index = 0; Index < Animations.Num(); ++Index)
+	{
+		if (Animations[Index] && Space->AddSample(Animations[Index], Values[Index]) != INDEX_NONE)
+		{
+			++Added;
+		}
+	}
+	Space->ValidateSampleData();
+	Space->ResampleData();
+	Space->MarkPackageDirty();
+	UE_LOG(LogForestGame, Log, TEXT("Blend space %s: %d samples, triangulation rebuilt."), *Space->GetName(), Added);
+	return Added;
+#else
+	return 0;
+#endif
 }

@@ -601,6 +601,9 @@ class Studio:
         if self.photo_job:
             self._poll_photo(delta)
         if self.retry > 0.0:
+            # Asking a closed Houdini freezes Unreal ~2 s: never while the game is playing.
+            if unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world():
+                return
             self.retry -= delta
             if self.retry <= 0.0:
                 self.changed()
@@ -628,7 +631,7 @@ class Studio:
             self.status(("Houdini is closed: open it and the preview appears by itself." if closed
                          else "Houdini could not make this design: %s" % _short(error)))
             if closed:
-                self.retry = 3.0
+                self.retry = 20.0
             return
         picture = self.find("LPSPreviewImage")
         picture.set_brush_resource_object(core.ensure_booth()["target"])

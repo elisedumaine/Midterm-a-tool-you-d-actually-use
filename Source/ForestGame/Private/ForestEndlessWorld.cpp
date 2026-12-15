@@ -1589,33 +1589,19 @@ void AForestEndlessWorld::BuildHorizon()
 {
 	// Rings of points around the island, from the far shore of the lake up to the
 	// ridges and down behind them; each face flat-shaded like the rest of the world.
+	// Two rows of mountains: low wooded hills in front, tall pale peaks behind, every
+	// range its own size (giants, long low ridges, passes between).
 	constexpr int32 Around = 420;
 	constexpr int32 Rows = 14;
 	const float Near = WorldRadius + 55000.0f;
 	const float Far = WorldRadius + 210000.0f;
 	const float Peak = 42000.0f;
-	auto Point = [&](int32 I, int32 J) -> FVector
-	{
-		const float Angle = 2.0f * PI * (I % Around) / Around;
-		const float T = (float)J / Rows;
-		// Ranges and gaps around the island, a ragged crest, valleys between peaks.
-		const FVector2D Dir(FMath::Cos(Angle), FMath::Sin(Angle));
-		// (Noise goes from -1 to 1.)
-		const float Wobble = 0.9f + 0.15f * Noise(Dir.X * 100000.0f, Dir.Y * 100000.0f, 60000.0f, 71);
-		const float Radius = FMath::Lerp(Near, Far, T) * Wobble;
-		const float X = Dir.X * Radius;
-		const float Y = Dir.Y * Radius;
-		const float Range = 0.4f + 0.6f * Smooth(-0.3f, 0.3f, Noise(Dir.X * 100000.0f, Dir.Y * 100000.0f, 45000.0f, 72));
-		const float Crest = 0.35f + 0.45f * (1.0f - FMath::Abs(Noise(X, Y, 26000.0f, 73))) + 0.2f * (1.0f - FMath::Abs(Noise(X, Y, 9000.0f, 75)));
-		const float Rise = FMath::Pow(FMath::Max(0.0f, FMath::Sin(PI * FMath::Min(1.0f, T * 1.15f))), 0.8f);
-		const float Height = J == 0 ? -1500.0f : Peak * Range * Crest * Rise;
-		return FVector(X, Y, WaterLevel + Height);
-	};
 	TArray<FVector> Vertices;
 	TArray<int32> Triangles;
 	TArray<FVector> Normals;
 	TArray<FLinearColor> Colors;
 	TArray<FVector2D> UVs;
+	// (Noise goes from -1 to 1.)
 	auto Face = [&](const FVector& A, const FVector& B, const FVector& C)
 	{
 		FVector Normal = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
@@ -1629,18 +1615,25 @@ void AForestEndlessWorld::BuildHorizon()
 		{
 			Normal = -Normal;
 		}
-		// Forest at the foot, bare rock above, snow on the high faces that look up.
 		const FVector Mid = (A + B + C) / 3.0f;
-		const float Up = FMath::Clamp((Mid.Z - WaterLevel) / Peak, 0.0f, 1.0f);
+		const float Height = Mid.Z - WaterLevel;
 		const float Jitter = (Hash((int32)Mid.X, (int32)Mid.Y, 74) % 1000) / 1000.0f;
-		const FLinearColor Forest(0.05f + 0.03f * Jitter, 0.13f + 0.05f * Jitter, 0.06f);
-		const FLinearColor Rock(0.30f + 0.08f * Jitter, 0.30f + 0.07f * Jitter, 0.34f + 0.08f * Jitter);
-		const FLinearColor Snow(0.86f, 0.89f, 0.95f);
-		FLinearColor Color = FMath::Lerp(Forest, Rock, Smooth(0.25f, 0.5f, Up + 0.08f * Jitter));
-		Color = FMath::Lerp(Color, Snow, Smooth(0.62f, 0.76f, Up + 0.1f * Jitter) * Smooth(0.35f, 0.7f, Normal.Z));
-		// The air between: the farther, the bluer and paler (the fog stops before them).
-		const float Away = Smooth(Near, Far, Mid.Size2D());
-		Color = FMath::Lerp(Color, FLinearColor(0.42f, 0.52f, 0.68f), 0.12f + 0.38f * Away);
+		const FVector2D Dir = FVector2D(Mid.X, Mid.Y).GetSafeNormal();
+		// Woods at the foot, in the island's autumn colours: ochre, rust, blue pines, sage.
+		const float Kind = Noise(Dir.X * 100000.0f, Dir.Y * 100000.0f, 18000.0f, 81) + 0.35f * (Jitter - 0.5f);
+		const FLinearColor Ochre(0.30f, 0.22f, 0.11f), Rust(0.27f, 0.12f, 0.07f), Pine(0.09f, 0.15f, 0.15f), Sage(0.19f, 0.22f, 0.15f);
+		FLinearColor Woods = Kind < -0.3f ? Pine : Kind < 0.0f ? Sage : Kind < 0.3f ? Ochre : Rust;
+		Woods = FMath::Lerp(Woods, Pine, 0.35f * Smooth(8000.0f, 18000.0f, Height));
+		// Rock in layers, warm and cool, then snow on the high faces that look up.
+		const float Layer = 0.88f + 0.12f * FMath::Sin(Mid.Z / 1700.0f + 3.0f * Jitter);
+		const FLinearColor Rock = FMath::Lerp(FLinearColor(0.24f, 0.19f, 0.19f), FLinearColor(0.16f, 0.18f, 0.24f), Jitter) * Layer;
+		const FLinearColor Snow(0.88f, 0.90f, 0.96f);
+		FLinearColor Color = FMath::Lerp(Woods, Rock, FMath::Min(1.0f, Smooth(11000.0f, 20000.0f, Height + 3000.0f * Jitter) * Smooth(0.98f, 0.6f, Normal.Z) + Smooth(20000.0f, 28000.0f, Height)));
+		Color = FMath::Lerp(Color, Snow, Smooth(36000.0f, 44000.0f, Height + 5000.0f * Jitter) * Smooth(0.35f, 0.7f, Normal.Z));
+		// The air between: the farther, the bluer and paler, and thickest low down at their feet.
+		const float Away = Smooth(Near, Far + 60000.0f, Mid.Size2D());
+		const float Low = 1.0f - Smooth(0.0f, 16000.0f, Height);
+		Color = FMath::Lerp(Color, FLinearColor(0.40f, 0.50f, 0.66f), FMath::Min(0.7f, 0.08f + 0.32f * Away + 0.2f * Low));
 		// Their own light and shade, painted in: the faces towards the sky's light are brighter.
 		const float Shade = 0.55f + 0.5f * FMath::Max(0.0f, FVector::DotProduct(Normal, FVector(0.35f, -0.3f, 0.88f).GetSafeNormal()));
 		Color = Color * Shade;
@@ -1654,23 +1647,50 @@ void AForestEndlessWorld::BuildHorizon()
 			UVs.Add(FVector2D(P.X / 4000.0f, P.Y / 4000.0f));
 		}
 	};
-	for (int32 J = 0; J < Rows; ++J)
+	auto Ring = [&](float From, float To, float Tallest, float Least, int32 Salt)
 	{
-		for (int32 I = 0; I < Around; ++I)
+		auto Point = [&](int32 I, int32 J) -> FVector
 		{
-			const FVector P00 = Point(I, J), P10 = Point(I + 1, J), P01 = Point(I, J + 1), P11 = Point(I + 1, J + 1);
-			if (((I + J) & 1) == 0)
+			const float Angle = 2.0f * PI * (I % Around) / Around;
+			const float T = (float)J / Rows;
+			const FVector2D Dir(FMath::Cos(Angle), FMath::Sin(Angle));
+			const float Wobble = 0.85f + 0.25f * Noise(Dir.X * 100000.0f, Dir.Y * 100000.0f, 60000.0f, Salt);
+			const float Radius = FMath::Lerp(From, To, T) * Wobble;
+			const float X = Dir.X * Radius;
+			const float Y = Dir.Y * Radius;
+			// Ranges of every size: mostly middling, some long and low, a few giants.
+			const float Size = Smooth(-0.6f, 0.6f, Noise(Dir.X * 100000.0f, Dir.Y * 100000.0f, 38000.0f, Salt + 1));
+			const float Giant = Smooth(0.35f, 0.75f, Noise(Dir.X * 100000.0f, Dir.Y * 100000.0f, 21000.0f, Salt + 2));
+			const float Range = FMath::Lerp(Least, 1.0f, FMath::Pow(Size, 1.4f)) * (1.0f + 0.8f * Giant);
+			// A ragged crest: sharp ridges, peaks and the valleys between them.
+			const float Ridge = 1.0f - FMath::Abs(Noise(X, Y, 26000.0f, Salt + 3));
+			const float Crest = 0.25f + 0.55f * Ridge * Ridge + 0.2f * (1.0f - FMath::Abs(Noise(X, Y, 8000.0f, Salt + 4)));
+			const float Rise = FMath::Pow(FMath::Max(0.0f, FMath::Sin(PI * FMath::Min(1.0f, T * 1.15f))), 0.8f);
+			const float Height = J == 0 ? -1500.0f : Tallest * Range * Crest * Rise;
+			return FVector(X, Y, WaterLevel + Height);
+		};
+		for (int32 J = 0; J < Rows; ++J)
+		{
+			for (int32 I = 0; I < Around; ++I)
 			{
-				Face(P00, P10, P11);
-				Face(P00, P11, P01);
-			}
-			else
-			{
-				Face(P00, P10, P01);
-				Face(P11, P01, P10);
+				const FVector P00 = Point(I, J), P10 = Point(I + 1, J), P01 = Point(I, J + 1), P11 = Point(I + 1, J + 1);
+				if (((I + J) & 1) == 0)
+				{
+					Face(P00, P10, P11);
+					Face(P00, P11, P01);
+				}
+				else
+				{
+					Face(P00, P10, P01);
+					Face(P11, P01, P10);
+				}
 			}
 		}
-	}
+	};
+	// Behind: the tall range (giants up to ~1.8 x Peak), drawn first.
+	Ring(Near + 45000.0f, Far + 30000.0f, Peak * 1.15f, 0.3f, 171);
+	// In front: lower wooded hills, with gaps where the far peaks show.
+	Ring(Near - 15000.0f, Near + 85000.0f, Peak * 0.42f, 0.1f, 181);
 	UProceduralMeshComponent* Horizon = NewObject<UProceduralMeshComponent>(this, TEXT("Horizon"));
 	Horizon->SetupAttachment(RootComponent);
 	Horizon->SetCollisionEnabled(ECollisionEnabled::NoCollision);

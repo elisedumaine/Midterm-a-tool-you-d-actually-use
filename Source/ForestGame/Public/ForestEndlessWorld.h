@@ -103,6 +103,8 @@ public:
 	EForestRegion RegionAt(float X, float Y) const;
 	static FString RegionName(EForestRegion Region);
 	bool IsUnderWater(float X, float Y) const { return HeightAt(X, Y) < WaterAt(X, Y); }
+	/** The water's surface (cm) at a point (below the ground where there is no lake). */
+	float WaterHeightAt(float X, float Y) const { return WaterAt(X, Y); }
 
 	/** Where the journey began (the first dry spot near the middle of the world). */
 	FVector GetStartSpot() const { return StartSpot; }
